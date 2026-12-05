@@ -176,8 +176,8 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
   const aiCount = Math.max(0, 4 - joinedCount);
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#06070A]/90 p-3 sm:p-4">
-      <div className="w-full max-w-3xl rounded-2xl border border-white/10 bg-[#0A0C10] p-4 sm:p-5 shadow-2xl max-h-[92vh] racing-scroll">
+    <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#06070A]/90 p-2.5 sm:p-4">
+      <div className="w-full max-w-3xl rounded-2xl border border-white/10 bg-[#0A0C10] p-3.5 sm:p-5 shadow-2xl max-h-[92dvh] racing-scroll">
         {/* Header */}
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
           <div className="flex items-center gap-3">
@@ -251,9 +251,9 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
             </p>
           </div>
 
-          <div className="flex-1 min-w-[240px]">
+          <div className="flex-1 min-w-0 w-full sm:w-auto sm:min-w-[240px]">
             <p className="mb-1 text-[11px] font-semibold text-slate-400">Select Car for Race</p>
-            <div className="grid grid-cols-4 sm:grid-cols-6 gap-1">
+            <div className="grid grid-cols-3 sm:grid-cols-6 gap-1">
               {allCars.map((c, idx) => {
                 const unlocked = save.unlockedCarIds.includes(c.id) || Boolean(c.isCustomImport);
                 const active = save.selectedCarIndex === idx;
@@ -330,7 +330,7 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div>
                     <p className="mb-1 text-[11px] font-semibold text-slate-400">Laps</p>
                     <div className="grid grid-cols-5 gap-1">
@@ -351,20 +351,24 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
                     </div>
                   </div>
                   <div>
-                    <p className="mb-1 text-[11px] font-semibold text-slate-400">Day / Night</p>
-                    <div className="grid grid-cols-3 gap-1">
-                      {(['day', 'night', 'overcast'] as CircuitWeather[]).map((w) => (
+                    <p className="mb-1 text-[11px] font-semibold text-slate-400">Atmosphere</p>
+                    <div className="grid grid-cols-4 gap-1">
+                      {(['day', 'night', 'overcast', 'cyberpunk'] as CircuitWeather[]).map((w) => (
                         <button
                           key={w}
                           type="button"
                           onClick={() => handlePickWeather(w)}
-                          className={`rounded-lg border py-1.5 text-[10px] font-bold uppercase cursor-pointer ${
+                          className={`rounded-lg border py-1.5 px-1 text-[10px] font-bold uppercase cursor-pointer truncate ${
                             save.settings.weather === w
-                              ? 'border-red-500 bg-red-600/20 text-white'
-                              : 'border-white/10 bg-[#0A0C10] text-slate-400'
+                              ? w === 'cyberpunk'
+                                ? 'border-cyan-400 bg-gradient-to-r from-cyan-600/40 to-fuchsia-600/40 text-white'
+                                : 'border-red-500 bg-red-600/20 text-white'
+                              : w === 'cyberpunk'
+                                ? 'border-white/10 bg-[#0A0C10] text-cyan-400'
+                                : 'border-white/10 bg-[#0A0C10] text-slate-400'
                           }`}
                         >
-                          {w}
+                          {w === 'cyberpunk' ? 'Cyber' : w}
                         </button>
                       ))}
                     </div>
@@ -500,19 +504,23 @@ export const MultiplayerModal: React.FC<MultiplayerModalProps> = ({
 
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 {isHost ? (
-                  <div className="flex rounded-lg border border-white/10 bg-[#0A0C10] p-0.5">
-                    {(['day', 'night', 'overcast'] as CircuitWeather[]).map((w) => (
+                  <div className="flex flex-wrap rounded-lg border border-white/10 bg-[#0A0C10] p-0.5">
+                    {(['day', 'night', 'overcast', 'cyberpunk'] as CircuitWeather[]).map((w) => (
                       <button
                         key={w}
                         type="button"
                         onClick={() => handlePickWeather(w)}
                         className={`rounded px-2 py-1 text-[10px] font-bold uppercase cursor-pointer ${
                           room.weather === w
-                            ? 'bg-red-600 text-white'
-                            : 'text-slate-400 hover:text-white'
+                            ? w === 'cyberpunk'
+                              ? 'bg-gradient-to-r from-cyan-600 to-fuchsia-600 text-white'
+                              : 'bg-red-600 text-white'
+                            : w === 'cyberpunk'
+                              ? 'text-cyan-400 hover:text-cyan-200'
+                              : 'text-slate-400 hover:text-white'
                         }`}
                       >
-                        {w}
+                        {w === 'cyberpunk' ? 'Cyber' : w}
                       </button>
                     ))}
                   </div>

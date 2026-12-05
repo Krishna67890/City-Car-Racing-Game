@@ -224,14 +224,23 @@ export const GarageCanvas: React.FC<GarageCanvasProps> = ({
     window.addEventListener('pointercancel', onPointerUp);
     dom.addEventListener('wheel', onWheel, { passive: false });
 
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+    };
+    dom.addEventListener('webglcontextlost', onContextLost);
+
     const onResize = () => {
-      const w = container.clientWidth || window.innerWidth;
-      const h = container.clientHeight || window.innerHeight;
+      const w = Math.max(1, container.clientWidth || window.innerWidth);
+      const h = Math.max(1, container.clientHeight || window.innerHeight);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
     };
     window.addEventListener('resize', onResize);
+    window.addEventListener('orientationchange', onResize);
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(onResize) : null;
+    resizeObserver?.observe(container);
 
     const clock = new THREE.Clock();
     let frameId = 0;
@@ -287,12 +296,15 @@ export const GarageCanvas: React.FC<GarageCanvasProps> = ({
       disposed = true;
       cancelAnimationFrame(frameId);
       clearTimeout(timerId);
+      resizeObserver?.disconnect();
+      dom.removeEventListener('webglcontextlost', onContextLost);
       dom.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
       window.removeEventListener('pointercancel', onPointerUp);
       dom.removeEventListener('wheel', onWheel);
       window.removeEventListener('resize', onResize);
+      window.removeEventListener('orientationchange', onResize);
       carRigRef.current?.dispose();
       if (unityGarageBundle) {
         scene.remove(unityGarageBundle.group);

@@ -57,8 +57,16 @@ function createRealSkyDome(weather: CircuitWeather): {
   canvas.height = 512;
   const ctx = canvas.getContext('2d')!;
 
+  const cyberpunk = weather === 'cyberpunk';
   const grad = ctx.createLinearGradient(0, 0, 0, 512);
-  if (weather === 'night') {
+  if (cyberpunk) {
+    grad.addColorStop(0, '#02030c');
+    grad.addColorStop(0.36, '#0d0924');
+    grad.addColorStop(0.51, '#31104d');
+    grad.addColorStop(0.6, '#581c6b');
+    grad.addColorStop(0.68, '#082f49');
+    grad.addColorStop(1, '#060916');
+  } else if (weather === 'night') {
     grad.addColorStop(0, '#020612');
     grad.addColorStop(0.42, '#071126');
     grad.addColorStop(0.56, '#122242');
@@ -79,7 +87,7 @@ function createRealSkyDome(weather: CircuitWeather): {
   ctx.fillRect(0, 0, 512, 512);
 
   // Subtle clouds in Day / Overcast
-  if (weather !== 'night') {
+  if (weather !== 'night' && !cyberpunk) {
     ctx.fillStyle = weather === 'overcast' ? 'rgba(226, 232, 240, 0.22)' : 'rgba(255, 255, 255, 0.28)';
     for (let i = 0; i < 48; i++) {
       const cx = (i * 97) % 512;
@@ -92,11 +100,23 @@ function createRealSkyDome(weather: CircuitWeather): {
     }
   }
 
-  // Real Sun or Moon disc in sky dome
+  // Real Sun, Moon, or Cyberpunk Synth Horizon Orb in sky dome
   const discX = 335;
-  const discY = 148;
-  const discGrad = ctx.createRadialGradient(discX, discY, 2, discX, discY, weather === 'night' ? 30 : 48);
-  if (weather === 'night') {
+  const discY = cyberpunk ? 210 : 148;
+  const discGrad = ctx.createRadialGradient(
+    discX,
+    discY,
+    2,
+    discX,
+    discY,
+    cyberpunk ? 62 : weather === 'night' ? 30 : 48,
+  );
+  if (cyberpunk) {
+    discGrad.addColorStop(0, 'rgba(244, 114, 182, 0.92)');
+    discGrad.addColorStop(0.32, 'rgba(34, 211, 238, 0.45)');
+    discGrad.addColorStop(0.7, 'rgba(168, 85, 247, 0.16)');
+    discGrad.addColorStop(1, 'rgba(34, 211, 238, 0)');
+  } else if (weather === 'night') {
     discGrad.addColorStop(0, 'rgba(241, 245, 255, 0.96)');
     discGrad.addColorStop(0.35, 'rgba(186, 214, 255, 0.45)');
     discGrad.addColorStop(1, 'rgba(147, 197, 253, 0)');
@@ -110,7 +130,7 @@ function createRealSkyDome(weather: CircuitWeather): {
   }
   ctx.fillStyle = discGrad;
   ctx.beginPath();
-  ctx.arc(discX, discY, 50, 0, Math.PI * 2);
+  ctx.arc(discX, discY, cyberpunk ? 64 : 50, 0, Math.PI * 2);
   ctx.fill();
 
   const skyTex = new THREE.CanvasTexture(canvas);
@@ -126,7 +146,7 @@ function createRealSkyDome(weather: CircuitWeather): {
   disposables.push(skyTex, skyGeo, skyMat);
 
   let stars: THREE.Points | null = null;
-  if (weather === 'night') {
+  if (weather === 'night' || cyberpunk) {
     const starCount = 1400;
     const starPos = new Float32Array(starCount * 3);
     for (let i = 0; i < starCount; i++) {
@@ -142,7 +162,7 @@ function createRealSkyDome(weather: CircuitWeather): {
     const starGeo = new THREE.BufferGeometry();
     starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
     const starMat = new THREE.PointsMaterial({
-      color: 0xe2ecff,
+      color: cyberpunk ? 0xa5f3fc : 0xe2ecff,
       size: 2.3,
       sizeAttenuation: false,
       transparent: true,
@@ -225,44 +245,53 @@ export function buildCityTrack(
     if (s.position.z > maxZ) maxZ = s.position.z;
   }
 
-  // Sky dome, fog, and IBL setup per weather preset
-  const nightMode = weather === 'night';
-  const overcastMode = weather === 'overcast';
-  const fogColor = nightMode ? 0x070f1e : overcastMode ? 0x8d9bab : 0x9ecbf2;
-  const fogDensity = nightMode ? 0.0021 : overcastMode ? 0.0026 : 0.00095;
+  // Sky dome, fog, and IBL setup per weather preset (Cyberpunk City forces neon atmosphere)
+  const cyberpunkMode =
+    weather === 'cyberpunk' || Boolean(mapSpec.isCyberpunk) || mapSpec.id === 'cyberpunk_city';
+  const effectiveTrackWeather: CircuitWeather = cyberpunkMode ? 'cyberpunk' : weather;
+  const nightMode = effectiveTrackWeather === 'night' || cyberpunkMode;
+  const overcastMode = effectiveTrackWeather === 'overcast';
+  const fogColor = cyberpunkMode ? 0x0b0a1c : nightMode ? 0x070f1e : overcastMode ? 0x8d9bab : 0x9ecbf2;
+  const fogDensity = cyberpunkMode ? 0.00145 : nightMode ? 0.0021 : overcastMode ? 0.0026 : 0.00095;
   scene.background = new THREE.Color(fogColor);
   scene.fog = new THREE.FogExp2(fogColor, fogDensity);
 
-  const skyDome = createRealSkyDome(weather);
+  const skyDome = createRealSkyDome(effectiveTrackWeather);
   disposables.push(skyDome);
   group.add(skyDome.mesh);
   if (skyDome.stars) group.add(skyDome.stars);
 
-  const hdrUrl =
-    weather === 'night'
-      ? '/unity-assets/sky/night_sky.hdr'
-      : weather === 'overcast'
-        ? '/unity-assets/sky/overcast_sky.hdr'
-        : '/unity-assets/sky/day_sky.hdr';
+  // Defer HDR PMREM slightly so frame 0-2 present immediately without blocking countdown
+  if (!isSoftwareGl && !cyberpunkMode) {
+    const hdrUrl =
+      effectiveTrackWeather === 'night'
+        ? '/unity-assets/sky/night_sky.hdr'
+        : effectiveTrackWeather === 'overcast'
+          ? '/unity-assets/sky/overcast_sky.hdr'
+          : '/unity-assets/sky/day_sky.hdr';
 
-  void applyUnitySkyHdr(scene, renderer, hdrUrl, false).then((tex) => {
-    if (disposed) {
-      tex?.dispose();
-    } else if (tex) {
-      disposables.push(tex);
-    }
-  });
+    window.setTimeout(() => {
+      if (disposed) return;
+      void applyUnitySkyHdr(scene, renderer, hdrUrl, false).then((tex) => {
+        if (disposed) {
+          tex?.dispose();
+        } else if (tex) {
+          disposables.push(tex);
+        }
+      });
+    }, 350);
+  }
 
   const hemi = new THREE.HemisphereLight(
-    nightMode ? 0x263b63 : overcastMode ? 0xcbd5e1 : 0xe0f2fe,
-    nightMode ? 0x0b101a : 0x3b4838,
-    nightMode ? 0.42 : overcastMode ? 0.95 : 1.05,
+    cyberpunkMode ? 0x38bdf8 : nightMode ? 0x263b63 : overcastMode ? 0xcbd5e1 : 0xe0f2fe,
+    cyberpunkMode ? 0x24103a : nightMode ? 0x0b101a : 0x3b4838,
+    cyberpunkMode ? 0.78 : nightMode ? 0.42 : overcastMode ? 0.95 : 1.05,
   );
   group.add(hemi);
 
   const sun = new THREE.DirectionalLight(
-    nightMode ? 0x7ba5f2 : overcastMode ? 0xe2e8f0 : 0xfff5db,
-    nightMode ? 0.72 : overcastMode ? 1.15 : 2.35,
+    cyberpunkMode ? 0xa5f3fc : nightMode ? 0x7ba5f2 : overcastMode ? 0xe2e8f0 : 0xfff5db,
+    cyberpunkMode ? 1.15 : nightMode ? 0.72 : overcastMode ? 1.15 : 2.35,
   );
   sun.position.set(140, nightMode ? 110 : 155, -90);
   sun.castShadow = !isSoftwareGl;
@@ -277,11 +306,18 @@ export function buildCityTrack(
   sun.shadow.normalBias = 0.02;
   group.add(sun);
 
-  // Moving warm-amber night streetlamp pools around player car
+  if (cyberpunkMode) {
+    const magentaFill = new THREE.DirectionalLight(0xf43f8e, 0.55);
+    magentaFill.position.set(-130, 80, 120);
+    group.add(magentaFill);
+  }
+
+  // Moving streetlamp / neon pools around player car
   const activeNightLights: THREE.PointLight[] = [];
   if (nightMode && !isSoftwareGl) {
     for (let i = 0; i < 3; i++) {
-      const pl = new THREE.PointLight(0xffcb77, 46, 36, 1.5);
+      const color = cyberpunkMode ? (i % 2 === 0 ? 0x22d3ee : 0xf43f8e) : 0xffcb77;
+      const pl = new THREE.PointLight(color, cyberpunkMode ? 58 : 46, 40, 1.45);
       pl.position.set(0, 6.8, 0);
       group.add(pl);
       activeNightLights.push(pl);
@@ -296,11 +332,13 @@ export function buildCityTrack(
         ? nightMode
           ? 0x091d2e
           : 0x0e5e7a
-        : nightMode
-          ? 0x12181f
-          : 0x364434,
-      roughness: mapSpec.hasWater ? 0.22 : 0.95,
-      metalness: mapSpec.hasWater ? 0.55 : 0.02,
+        : cyberpunkMode
+          ? 0x070b17
+          : nightMode
+            ? 0x12181f
+            : 0x364434,
+      roughness: mapSpec.hasWater ? 0.22 : cyberpunkMode ? 0.72 : 0.95,
+      metalness: mapSpec.hasWater ? 0.55 : cyberpunkMode ? 0.18 : 0.02,
     }),
   );
   const ground = new THREE.Mesh(groundGeo, groundMat);
@@ -345,10 +383,10 @@ export function buildCityTrack(
       right.x, 0.05, right.z,
       rightOuter.x, 0.03, rightOuter.z,
     );
-    const isRed = i % 2 === 0;
-    const r = isRed ? 0.86 : 0.93;
-    const g = isRed ? 0.16 : 0.93;
-    const b = isRed ? 0.14 : 0.94;
+    const isAlt = i % 2 === 0;
+    const r = cyberpunkMode ? (isAlt ? 0.12 : 0.94) : isAlt ? 0.86 : 0.93;
+    const g = cyberpunkMode ? (isAlt ? 0.85 : 0.24) : isAlt ? 0.16 : 0.93;
+    const b = cyberpunkMode ? (isAlt ? 0.95 : 0.58) : isAlt ? 0.14 : 0.94;
     for (let k = 0; k < 4; k++) curbColors.push(r, g, b);
 
     const dl = curr.position.clone().addScaledVector(curr.right, -deckOuter);
@@ -372,9 +410,9 @@ export function buildCityTrack(
   deckGeo.computeVertexNormals();
   const deckMat = track(
     new THREE.MeshStandardMaterial({
-      color: nightMode ? 0x1e2530 : 0x646e78,
-      roughness: 0.88,
-      metalness: 0.05,
+      color: cyberpunkMode ? 0x101629 : nightMode ? 0x1e2530 : 0x646e78,
+      roughness: cyberpunkMode ? 0.55 : 0.88,
+      metalness: cyberpunkMode ? 0.25 : 0.05,
     }),
   );
   const deckMesh = new THREE.Mesh(deckGeo, deckMat);
@@ -387,15 +425,15 @@ export function buildCityTrack(
   roadGeo.setIndex(roadIndices);
   roadGeo.computeVertexNormals();
 
-  const roadTex = track(createRoadTexture(maxAnisotropy));
+  const roadTex = track(createRoadTexture(maxAnisotropy, cyberpunkMode));
   const roadBump = track(createRoadBumpTexture(maxAnisotropy));
   const roadMat = track(
     new THREE.MeshStandardMaterial({
       map: roadTex,
       bumpMap: roadBump,
       bumpScale: 0.035,
-      roughness: nightMode ? 0.36 : overcastMode ? 0.5 : 0.72,
-      metalness: nightMode ? 0.24 : 0.08,
+      roughness: cyberpunkMode ? 0.22 : nightMode ? 0.36 : overcastMode ? 0.5 : 0.72,
+      metalness: cyberpunkMode ? 0.36 : nightMode ? 0.24 : 0.08,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
@@ -414,8 +452,10 @@ export function buildCityTrack(
   const curbMat = track(
     new THREE.MeshStandardMaterial({
       vertexColors: true,
-      roughness: 0.72,
-      metalness: 0.05,
+      roughness: cyberpunkMode ? 0.35 : 0.72,
+      metalness: cyberpunkMode ? 0.22 : 0.05,
+      emissive: cyberpunkMode ? 0x1e293b : 0x000000,
+      emissiveIntensity: cyberpunkMode ? 0.65 : 0,
     }),
   );
   const curbMesh = new THREE.Mesh(curbGeo, curbMat);
@@ -452,10 +492,10 @@ export function buildCityTrack(
   );
   const bannerMat = track(
     new THREE.MeshStandardMaterial({
-      color: 0xea580c,
-      emissive: 0x9a3412,
-      emissiveIntensity: nightMode ? 1.15 : 0.38,
-      roughness: 0.35,
+      color: cyberpunkMode ? 0x22d3ee : 0xea580c,
+      emissive: cyberpunkMode ? 0x06b6d4 : 0x9a3412,
+      emissiveIntensity: cyberpunkMode ? 2.1 : nightMode ? 1.15 : 0.38,
+      roughness: 0.28,
     }),
   );
   [-roadHalfWidth - 1.5, roadHalfWidth + 1.5].forEach((px) => {
@@ -470,6 +510,46 @@ export function buildCityTrack(
   arch.castShadow = true;
   gantryGroup.add(arch);
   group.add(gantryGroup);
+
+  // Holographic Neon Light Arches in Cyberpunk City (placed safely off-track)
+  if (cyberpunkMode) {
+    const cyanNeonMat = track(
+      new THREE.MeshStandardMaterial({
+        color: 0x22d3ee,
+        emissive: 0x06b6d4,
+        emissiveIntensity: 2.2,
+        roughness: 0.2,
+      }),
+    );
+    const magentaNeonMat = track(
+      new THREE.MeshStandardMaterial({
+        color: 0xf43f8e,
+        emissive: 0xe11d48,
+        emissiveIntensity: 2.2,
+        roughness: 0.2,
+      }),
+    );
+    const holoPillarGeo = track(new THREE.BoxGeometry(0.45, 7.4, 0.45));
+    const holoBeamGeo = track(new THREE.BoxGeometry((roadHalfWidth + 2.3) * 2, 0.42, 0.45));
+    const archStep = 32;
+    for (let i = archStep; i < sampleCount - 16; i += archStep) {
+      const s = samples[i];
+      const yaw = Math.atan2(-s.tangent.x, -s.tangent.z);
+      const neonMat = (i / archStep) % 2 === 0 ? cyanNeonMat : magentaNeonMat;
+      const archG = new THREE.Group();
+      archG.position.copy(s.position);
+      archG.rotation.y = yaw;
+      [-roadHalfWidth - 2.05, roadHalfWidth + 2.05].forEach((px) => {
+        const pMesh = new THREE.Mesh(holoPillarGeo, neonMat);
+        pMesh.position.set(px, 3.7, 0);
+        archG.add(pMesh);
+      });
+      const beam = new THREE.Mesh(holoBeamGeo, neonMat);
+      beam.position.set(0, 7.45, 0);
+      archG.add(beam);
+      group.add(archG);
+    }
+  }
 
   // Roadside Guardrail Posts
   const postCount = 140;
@@ -505,9 +585,9 @@ export function buildCityTrack(
   const bulbGeo = track(new THREE.BoxGeometry(0.95, 0.22, 0.5));
   const bulbMat = track(
     new THREE.MeshStandardMaterial({
-      color: nightMode ? 0xfef3c7 : 0xcbd5e1,
-      emissive: nightMode ? 0xfde047 : 0x000000,
-      emissiveIntensity: nightMode ? 3.2 : 0,
+      color: cyberpunkMode ? 0x22d3ee : nightMode ? 0xfef3c7 : 0xcbd5e1,
+      emissive: cyberpunkMode ? 0x06b6d4 : nightMode ? 0xfde047 : 0x000000,
+      emissiveIntensity: cyberpunkMode ? 3.5 : nightMode ? 3.2 : 0,
     }),
   );
   const poles = new THREE.InstancedMesh(poleGeo, poleMat, lampCount);
@@ -547,23 +627,35 @@ export function buildCityTrack(
   };
 
   // Initial lightweight city buildings (strictly validated off-road)
-  const buildingPalettes = ['#8c7a6b', '#6d7885', '#9a8470', '#5a6778'];
-  const buildingMats = buildingPalettes.map((hex) => {
-    const tex = track(createBuildingFacadeTexture(nightMode, hex, maxAnisotropy));
+  const buildingPalettes = cyberpunkMode
+    ? ['#0b1020', '#120c22', '#0a1524', '#160e26']
+    : ['#8c7a6b', '#6d7885', '#9a8470', '#5a6778'];
+  const buildingMats = buildingPalettes.map((hex, idx) => {
+    const tex = track(createBuildingFacadeTexture(nightMode, hex, maxAnisotropy, cyberpunkMode));
     return track(
       new THREE.MeshStandardMaterial({
         map: tex,
-        roughness: 0.76,
-        metalness: 0.12,
-        emissive: nightMode ? new THREE.Color(0x2a2315) : new THREE.Color(0x000000),
+        roughness: cyberpunkMode ? 0.42 : 0.76,
+        metalness: cyberpunkMode ? 0.35 : 0.12,
+        emissive: cyberpunkMode
+          ? new THREE.Color(idx % 2 === 0 ? 0x22d3ee : 0xec4899)
+          : nightMode
+            ? new THREE.Color(0x2a2315)
+            : new THREE.Color(0x000000),
         emissiveMap: nightMode ? tex : null,
-        emissiveIntensity: nightMode ? 0.72 : 0,
+        emissiveIntensity: cyberpunkMode ? 1.15 : nightMode ? 0.72 : 0,
       }),
     );
   });
   const buildingGeo = track(new THREE.BoxGeometry(1, 1, 1));
   const roofCapMat = track(
-    new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85, metalness: 0.1 }),
+    new THREE.MeshStandardMaterial({
+      color: cyberpunkMode ? 0x12192c : 0x334155,
+      emissive: cyberpunkMode ? 0x0ea5e9 : 0x000000,
+      emissiveIntensity: cyberpunkMode ? 0.35 : 0,
+      roughness: 0.78,
+      metalness: 0.18,
+    }),
   );
 
   const cityDecorGroup = new THREE.Group();
@@ -733,7 +825,7 @@ export function buildCityTrack(
   }
 
   // Upgrade city buildings, trees, and street props with real individual Unity FBX models
-  void loadUnityCityPrefabs(weather, maxAnisotropy, isSoftwareGl).then((bundle) => {
+  void loadUnityCityPrefabs(effectiveTrackWeather, maxAnisotropy, isSoftwareGl).then((bundle) => {
     if (disposed) {
       bundle.dispose();
       return;

@@ -80,9 +80,9 @@ const GAME_FEATURES = [
   },
   {
     icon: SunMoon,
-    title: 'Day & Night Racing Modes',
+    title: 'Day, Night & Cyberpunk Modes',
     description:
-      'Compete under crisp daylight skies, moody overcast grids, or floodlit night circuits with active vehicle headlights.',
+      'Compete under crisp daylight skies, floodlit night grids, or neon Cyberpunk City expressways with glowing holographic arches.',
   },
   {
     icon: Cpu,
@@ -312,9 +312,9 @@ export const AboutUsModal: React.FC<AboutUsModalProps> = ({ onClose }) => {
                   and unlock achievements as you climb the driver ranks.
                 </p>
                 <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs font-medium text-slate-300">
-                  <span>3D City Circuits</span>
+                  <span>3D City &amp; Cyberpunk Circuits</span>
                   <span aria-hidden="true" className="text-red-600">·</span>
-                  <span>Day &amp; Night Modes</span>
+                  <span>Day, Night &amp; Neon Modes</span>
                   <span aria-hidden="true" className="text-red-600">·</span>
                   <span>4-Lap Trials &amp; Peer Rooms</span>
                   <span aria-hidden="true" className="text-red-600">·</span>

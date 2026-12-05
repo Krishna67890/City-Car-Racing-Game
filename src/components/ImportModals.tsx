@@ -127,8 +127,8 @@ export const ImportCarModal: React.FC<ImportCarModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#06070A]/90 p-4">
-      <div className="w-full max-w-lg rounded-2xl border border-white/10 bg-[#0A0C10] p-5 shadow-2xl max-h-[90vh] racing-scroll">
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#06070A]/90 p-3 sm:p-4">
+      <div className="w-full max-w-lg rounded-2xl border border-white/10 bg-[#0A0C10] p-4 sm:p-5 shadow-2xl max-h-[90dvh] racing-scroll">
         <div className="mb-4 flex items-center justify-between border-b border-white/10 pb-3">
           <div className="flex items-center gap-2.5">
             <Car className="h-5 w-5 text-red-400" />
@@ -180,7 +180,7 @@ export const ImportCarModal: React.FC<ImportCarModalProps> = ({
         </div>
 
         <div className="space-y-3">
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-300">
                 Display Name
@@ -338,8 +338,8 @@ export const ImportMapModal: React.FC<ImportMapModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#06070A]/90 p-4">
-      <div className="w-full max-w-lg rounded-2xl border border-white/10 bg-[#0A0C10] p-5 shadow-2xl max-h-[90vh] racing-scroll">
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#06070A]/90 p-3 sm:p-4">
+      <div className="w-full max-w-lg rounded-2xl border border-white/10 bg-[#0A0C10] p-4 sm:p-5 shadow-2xl max-h-[90dvh] racing-scroll">
         <div className="mb-4 flex items-center justify-between border-b border-white/10 pb-3">
           <div className="flex items-center gap-2.5">
             <MapIcon className="h-5 w-5 text-red-400" />

@@ -1003,52 +1003,67 @@ export async function loadUnityCityPrefabs(
   maxAnisotropy: number,
   isSoftwareGl: boolean,
 ): Promise<CityPrefabBundle> {
-  const night = weather === 'night';
+  const cyberpunk = weather === 'cyberpunk';
+  const night = weather === 'night' || cyberpunk;
   const disposables: Array<{ dispose: () => void }> = [];
 
-  const facadePalettes = ['#8c7a6b', '#6d7885', '#9a8470', '#5a6778', '#7d7873'];
-  const facadeMats = facadePalettes.map((hex) => {
-    const tex = createBuildingFacadeTexture(night, hex, maxAnisotropy);
+  const facadePalettes = cyberpunk
+    ? ['#0b1020', '#120c22', '#0a1524', '#160e26', '#0e1320']
+    : ['#8c7a6b', '#6d7885', '#9a8470', '#5a6778', '#7d7873'];
+  const facadeMats = facadePalettes.map((hex, idx) => {
+    const tex = createBuildingFacadeTexture(night, hex, maxAnisotropy, cyberpunk);
     const mat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: tex,
-      roughness: 0.72,
-      metalness: 0.14,
-      emissive: night ? new THREE.Color(0x2a2315) : new THREE.Color(0x000000),
+      roughness: cyberpunk ? 0.42 : 0.72,
+      metalness: cyberpunk ? 0.35 : 0.14,
+      emissive: cyberpunk
+        ? new THREE.Color(idx % 2 === 0 ? 0x22d3ee : 0xec4899)
+        : night
+          ? new THREE.Color(0x2a2315)
+          : new THREE.Color(0x000000),
       emissiveMap: night ? tex : null,
-      emissiveIntensity: night ? 0.78 : 0,
+      emissiveIntensity: cyberpunk ? 1.15 : night ? 0.78 : 0,
     });
     disposables.push(tex, mat);
     return mat;
   });
 
   const glassMat = new THREE.MeshPhysicalMaterial({
-    color: night ? 0xfcd34d : 0x52718d,
-    emissive: night ? 0xf59e0b : 0x000000,
-    emissiveIntensity: night ? 0.85 : 0,
-    roughness: 0.15,
-    metalness: 0.65,
-    clearcoat: 0.9,
+    color: cyberpunk ? 0x22d3ee : night ? 0xfcd34d : 0x52718d,
+    emissive: cyberpunk ? 0x06b6d4 : night ? 0xf59e0b : 0x000000,
+    emissiveIntensity: cyberpunk ? 1.25 : night ? 0.85 : 0,
+    roughness: 0.12,
+    metalness: 0.72,
+    clearcoat: 0.95,
   });
-  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x52392b, roughness: 0.92 });
+  const trunkMat = new THREE.MeshStandardMaterial({
+    color: cyberpunk ? 0x1e293b : 0x52392b,
+    roughness: 0.9,
+  });
   const leafMat = new THREE.MeshStandardMaterial({
-    color: night ? 0x1a3525 : 0x2e6b3e,
-    roughness: 0.85,
+    color: cyberpunk ? 0x0f3b4c : night ? 0x1a3525 : 0x2e6b3e,
+    emissive: cyberpunk ? 0x0e7490 : 0x000000,
+    emissiveIntensity: cyberpunk ? 0.32 : 0,
+    roughness: 0.8,
   });
   const coneMat = new THREE.MeshStandardMaterial({
-    color: 0xf97316,
-    emissive: night ? 0x7c2d12 : 0x000000,
-    roughness: 0.45,
+    color: cyberpunk ? 0x22d3ee : 0xf97316,
+    emissive: cyberpunk ? 0x0891b2 : night ? 0x7c2d12 : 0x000000,
+    emissiveIntensity: cyberpunk ? 0.85 : night ? 0.5 : 0,
+    roughness: 0.4,
   });
   const barrierMat = new THREE.MeshStandardMaterial({
-    color: 0xeab308,
-    roughness: 0.52,
-    metalness: 0.25,
+    color: cyberpunk ? 0xec4899 : 0xeab308,
+    emissive: cyberpunk ? 0xbe185d : 0x000000,
+    emissiveIntensity: cyberpunk ? 0.55 : 0,
+    roughness: 0.45,
+    metalness: 0.32,
   });
   const darkSteelMat = new THREE.MeshStandardMaterial({
-    color: 0x334155,
-    roughness: 0.45,
-    metalness: 0.7,
+    color: cyberpunk ? 0x1e293b : 0x334155,
+    roughness: 0.4,
+    metalness: 0.75,
   });
   disposables.push(glassMat, trunkMat, leafMat, coneMat, barrierMat, darkSteelMat);
 

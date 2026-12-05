@@ -96,8 +96,8 @@ export const WelcomeDriverScreen: React.FC<WelcomeDriverScreenProps> = ({
       : DRIVER_NAMES[selectedDriverIndex];
 
   return (
-    <div className="racing-scroll absolute inset-0 z-30 flex items-center justify-center bg-[#050608]/80 p-4">
-      <div className="w-full max-w-xl rounded-2xl border border-white/10 bg-[#0A0C10]/96 p-5 sm:p-7 shadow-2xl">
+    <div className="racing-scroll absolute inset-0 z-30 flex items-center justify-center bg-[#050608]/80 p-3 sm:p-4 pt-14 sm:pt-4">
+      <div className="w-full max-w-xl rounded-2xl border border-white/10 bg-[#0A0C10]/96 p-4 sm:p-7 shadow-2xl max-h-[88dvh] racing-scroll">
         <p className="text-xs font-bold tracking-wider text-red-500 uppercase">
           City Car Racing · Driver Profile
         </p>
@@ -166,7 +166,7 @@ export const WelcomeDriverScreen: React.FC<WelcomeDriverScreenProps> = ({
           />
         </div>
 
-        <div className="mt-5 flex items-center justify-between gap-4 border-t border-white/10 pt-4">
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4">
           <div className="text-xs text-slate-400">
             Default Profile:{' '}
             <span className="font-bold text-white">{activeName}</span>
@@ -211,9 +211,9 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
   const perf = getPerformanceLevel(save, car.id);
 
   return (
-    <div className="pointer-events-none absolute inset-0 z-30 flex items-end justify-between p-3 sm:p-4 md:items-center md:p-6">
-      <div className="racing-scroll pointer-events-auto w-full max-w-lg rounded-2xl border border-white/10 bg-[#0A0C10]/96 p-4 sm:p-5 shadow-2xl max-h-[90vh]">
-        <div className="mb-3 flex items-center justify-between gap-2 border-b border-white/10 pb-3">
+    <div className="pointer-events-none absolute inset-0 z-30 flex items-end justify-between p-2.5 sm:p-4 md:items-center md:p-6">
+      <div className="racing-scroll pointer-events-auto w-full max-w-lg rounded-2xl border border-white/10 bg-[#0A0C10]/96 p-4 sm:p-5 shadow-2xl max-h-[88dvh]">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
           <div>
             <p className="text-xs font-semibold text-red-500">
               Showroom · {save.unlockedCarIds.length} / {allCars.length} Unlocked
@@ -242,7 +242,7 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
 
         <p className="mb-3 text-xs text-slate-400">{car.tagline}</p>
 
-        <div className="mb-4 grid grid-cols-4 gap-1.5">
+        <div className="mb-4 grid grid-cols-3 sm:grid-cols-4 gap-1.5">
           {allCars.map((item, idx) => {
             const isUnlocked =
               save.unlockedCarIds.includes(item.id) || Boolean(item.isCustomImport);
@@ -331,8 +331,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ save, onClose }) => 
   const winRate = getWinPercentage(save.stats);
 
   return (
-    <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#050608]/88 p-4">
-      <div className="racing-scroll w-full max-w-xl rounded-2xl border border-white/10 bg-[#0A0C10] p-5 sm:p-6 shadow-2xl max-h-[90vh]">
+    <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#050608]/88 p-3 sm:p-4">
+      <div className="racing-scroll w-full max-w-xl rounded-2xl border border-white/10 bg-[#0A0C10] p-4 sm:p-6 shadow-2xl max-h-[90dvh]">
         <div className="mb-5 flex items-center justify-between border-b border-white/10 pb-4">
           <div className="flex items-center gap-3">
             <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-red-600/30 bg-red-600/15 text-red-500">
@@ -367,7 +367,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ save, onClose }) => 
           </div>
         </div>
 
-        <div className="grid grid-cols-3 gap-2.5 mb-5">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 mb-5">
           {[
             { label: 'Total Races', val: String(save.stats.totalRaces) },
             { label: 'Wins / Losses', val: `${save.stats.wins} / ${save.stats.losses}` },
@@ -442,8 +442,8 @@ export const AchievementsModal: React.FC<AchievementsModalProps> = ({
   onClose,
 }) => {
   return (
-    <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#050608]/88 p-4">
-      <div className="racing-scroll w-full max-w-xl rounded-2xl border border-white/10 bg-[#0A0C10] p-5 sm:p-6 shadow-2xl max-h-[88vh]">
+    <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#050608]/88 p-3 sm:p-4">
+      <div className="racing-scroll w-full max-w-xl rounded-2xl border border-white/10 bg-[#0A0C10] p-4 sm:p-6 shadow-2xl max-h-[88dvh]">
         <div className="mb-5 flex items-center justify-between border-b border-white/10 pb-4">
           <div className="flex items-center gap-2.5">
             <Award className="h-6 w-6 text-red-500" />
@@ -534,8 +534,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 }) => {
   const s = save.settings;
   return (
-    <div className="absolute inset-0 z-40 flex items-center justify-center bg-[#050608]/88 p-4">
-      <div className="racing-scroll w-full max-w-md rounded-2xl border border-white/10 bg-[#0A0C10] p-5 sm:p-6 shadow-2xl max-h-[90vh]">
+    <div className="absolute inset-0 z-40 flex items-center justify-center bg-[#050608]/88 p-3 sm:p-4">
+      <div className="racing-scroll w-full max-w-md rounded-2xl border border-white/10 bg-[#0A0C10] p-4 sm:p-6 shadow-2xl max-h-[90dvh]">
         <div className="mb-5 flex items-center justify-between border-b border-white/10 pb-4">
           <div className="flex items-center gap-2.5">
             <Settings className="h-5 w-5 text-red-500" />
@@ -669,8 +669,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 };
 
 export const HowToPlayModal: React.FC<{ onClose: () => void }> = ({ onClose }) => (
-  <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#050608]/88 p-4">
-    <div className="racing-scroll w-full max-w-md rounded-2xl border border-white/10 bg-[#0A0C10] p-5 sm:p-6 shadow-2xl max-h-[90vh]">
+  <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#050608]/88 p-3 sm:p-4">
+    <div className="racing-scroll w-full max-w-md rounded-2xl border border-white/10 bg-[#0A0C10] p-4 sm:p-6 shadow-2xl max-h-[90dvh]">
       <div className="mb-4 flex items-center justify-between border-b border-white/10 pb-3">
         <div className="flex items-center gap-2">
           <HelpCircle className="h-5 w-5 text-red-500" />

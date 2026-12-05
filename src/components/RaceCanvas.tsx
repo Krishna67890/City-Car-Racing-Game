@@ -249,6 +249,12 @@ export const RaceCanvas: React.FC<RaceCanvasProps> = ({
 
     const mp = mpConfigRef.current;
     const effectiveWeather = mp ? mp.room.weather : weather;
+    const isCyberpunkEnv =
+      effectiveWeather === 'cyberpunk' ||
+      Boolean(mapSpec.isCyberpunk) ||
+      mapSpec.id === 'cyberpunk_city';
+    const isDarkLighting = effectiveWeather === 'night' || isCyberpunkEnv;
+
     const track = buildCityTrack(
       scene,
       renderer,
@@ -308,13 +314,20 @@ export const RaceCanvas: React.FC<RaceCanvasProps> = ({
     );
     scene.add(playerRig.root);
 
-    // Dual Realistic Headlight SpotLight + Beam Cones in Night mode
+    // Dual Realistic Headlight SpotLight + Beam Cones in Night & Cyberpunk modes
     const extraDisposables: Array<{ dispose: () => void }> = [];
-    if (effectiveWeather === 'night') {
+    if (isDarkLighting) {
       playerRig.headLightsMat.emissiveIntensity = 3.2;
       if (!isSoftwareGl) {
         [-0.65, 0.65].forEach((lx) => {
-          const spot = new THREE.SpotLight(0xfefce8, 52, 90, Math.PI / 5.2, 0.48, 1.25);
+          const spot = new THREE.SpotLight(
+            isCyberpunkEnv ? 0xe0f7ff : 0xfefce8,
+            isCyberpunkEnv ? 58 : 52,
+            95,
+            Math.PI / 5.2,
+            0.48,
+            1.25,
+          );
           spot.position.set(lx, 0.82, -1.95);
           const target = new THREE.Object3D();
           target.position.set(lx * 1.1, 0.1, -28);
@@ -326,7 +339,7 @@ export const RaceCanvas: React.FC<RaceCanvasProps> = ({
       beamGeo.rotateX(Math.PI / 2);
       beamGeo.translate(0, 0, -8.5);
       const beamMat = new THREE.MeshBasicMaterial({
-        color: 0xfef9c3,
+        color: isCyberpunkEnv ? 0xa5f3fc : 0xfef9c3,
         transparent: true,
         opacity: 0.08,
         depthWrite: false,
@@ -393,7 +406,7 @@ export const RaceCanvas: React.FC<RaceCanvasProps> = ({
           maxAniso,
           rp.upgradeLevel || 0,
         );
-        if (effectiveWeather === 'night') rig.headLightsMat.emissiveIntensity = 2.8;
+        if (isDarkLighting) rig.headLightsMat.emissiveIntensity = 2.8;
         scene.add(rig.root);
 
         const pos = startSample.position
@@ -428,7 +441,7 @@ export const RaceCanvas: React.FC<RaceCanvasProps> = ({
           CAR_CATALOG.find((c) => c.id === aiCfg.carId) ||
           CAR_CATALOG[(slotIdx + 1) % CAR_CATALOG.length];
         const rig = createUnityCarRig(spec, shadowTex, isSoftwareGl, maxAniso, 1);
-        if (effectiveWeather === 'night') rig.headLightsMat.emissiveIntensity = 2.6;
+        if (isDarkLighting) rig.headLightsMat.emissiveIntensity = 2.6;
         scene.add(rig.root);
         const pos = startSample.position
           .clone()
@@ -471,7 +484,7 @@ export const RaceCanvas: React.FC<RaceCanvasProps> = ({
         if (occupiedSlots.has(slotIdx)) continue;
         const spec = CAR_CATALOG[(playerCarIdx + aiIdx + 1) % CAR_CATALOG.length];
         const rig = createUnityCarRig(spec, shadowTex, isSoftwareGl, maxAniso, 1);
-        if (effectiveWeather === 'night') rig.headLightsMat.emissiveIntensity = 2.6;
+        if (isDarkLighting) rig.headLightsMat.emissiveIntensity = 2.6;
         scene.add(rig.root);
         const g = GRID_SLOTS[slotIdx];
         const pos = startSample.position
@@ -551,6 +564,18 @@ export const RaceCanvas: React.FC<RaceCanvasProps> = ({
       (p.sprite.material as THREE.SpriteMaterial).opacity = 0.45;
     };
 
+    // Position all cars & camera cleanly on the starting grid before the first paint
+    playerRig.root.position.set(playerState.x, 0, playerState.z);
+    playerRig.root.rotation.y = playerState.yaw;
+    remoteCars.forEach((rc) => {
+      rc.rig.root.position.set(rc.x, 0, rc.z);
+      rc.rig.root.rotation.y = rc.yaw;
+    });
+    opponents.forEach((opp) => {
+      opp.rig.root.position.set(opp.x, 0, opp.z);
+      opp.rig.root.rotation.y = opp.yaw;
+    });
+
     camera.position.set(
       playerState.x + Math.sin(playerState.yaw) * 8.5,
       3.4,
@@ -558,9 +583,13 @@ export const RaceCanvas: React.FC<RaceCanvasProps> = ({
     );
     camera.lookAt(playerState.x, 1.1, playerState.z);
 
-    if (!isSoftwareGl) {
-      renderer.compile(scene, camera);
-    }
+    // Paint initial frame immediately so canvas is visible under the 4-3-2-1 countdown from Frame 0
+    renderer.render(scene, camera);
+
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+    };
+    renderer.domElement.addEventListener('webglcontextlost', onContextLost);
 
     const keys: Record<string, boolean> = {};
     const onKeyDown = (e: KeyboardEvent) => {
@@ -573,13 +602,17 @@ export const RaceCanvas: React.FC<RaceCanvasProps> = ({
     window.addEventListener('keyup', onKeyUp);
 
     const onResize = () => {
-      const w = container.clientWidth || window.innerWidth;
-      const h = container.clientHeight || window.innerHeight;
+      const w = Math.max(1, container.clientWidth || window.innerWidth);
+      const h = Math.max(1, container.clientHeight || window.innerHeight);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
     };
     window.addEventListener('resize', onResize);
+    window.addEventListener('orientationchange', onResize);
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(onResize) : null;
+    resizeObserver?.observe(container);
 
     soundEngine.startEngine();
 
@@ -588,16 +621,19 @@ export const RaceCanvas: React.FC<RaceCanvasProps> = ({
       const elapsedSinceStart = THREE.MathUtils.clamp(
         (Date.now() - mp.room.countdownStartAt) / 1000,
         0,
-        3.5,
+        3.2,
       );
-      countdownRemaining = Math.max(0.5, 4.0 - elapsedSinceStart);
+      countdownRemaining = Math.max(1.0, 4.0 - elapsedSinceStart);
     }
 
+    let presentedFrames = 0;
     let lastBeepCeil = 5;
     let raceStarted = false;
     let raceElapsed = 0;
+    let wallClockElapsed = 0;
     let goBannerTimer = 0;
     let lastHudEmit = -1;
+    let lastCountdownSent: string | null = '';
     let lastNetEmit = -1;
     let lastSmokeEmit = -1;
     let lastImpactSound = -10;
@@ -618,7 +654,8 @@ export const RaceCanvas: React.FC<RaceCanvasProps> = ({
     const tick = () => {
       if (disposed) return;
       const rawDt = clock.getDelta();
-      const dt = Math.min(rawDt, 0.05);
+      const dt = Math.min(rawDt, 0.045);
+      wallClockElapsed += dt;
       const mpLive = mpConfigRef.current;
 
       const simulationActive = mpLive
@@ -626,7 +663,7 @@ export const RaceCanvas: React.FC<RaceCanvasProps> = ({
         : !pausedRef.current && !playerState.finished;
 
       if (simulationActive) {
-        // Animate track Coins & update moving night streetlamp pools
+        // Animate track Coins & update moving streetlamp pools
         const pickedCoins = track.updateFrame(dt, playerState.x, playerState.z);
         if (pickedCoins > 0) {
           playerState.trackCoinsCollected += pickedCoins;
@@ -635,7 +672,10 @@ export const RaceCanvas: React.FC<RaceCanvasProps> = ({
         }
 
         if (!raceStarted) {
-          countdownRemaining -= dt;
+          // Wait until at least 2 painted WebGL frames before counting down 4-3-2-1
+          if (presentedFrames >= 2) {
+            countdownRemaining -= Math.min(dt, 0.034);
+          }
           const ceilVal = Math.ceil(countdownRemaining);
           if (ceilVal < lastBeepCeil && ceilVal >= 1) {
             lastBeepCeil = ceilVal;
@@ -766,7 +806,7 @@ export const RaceCanvas: React.FC<RaceCanvasProps> = ({
           );
           playerRig.tailLightsMat.emissiveIntensity = brakingNow
             ? 4.0
-            : effectiveWeather === 'night'
+            : isDarkLighting
               ? 1.9
               : 1.3;
           playerRig.frontLeftSteer.rotation.y = playerState.steerAngle * 0.42;
@@ -1136,9 +1176,19 @@ export const RaceCanvas: React.FC<RaceCanvasProps> = ({
       camera.lookAt(_camLookAt);
 
       renderer.render(scene, camera);
+      presentedFrames++;
 
-      if (raceElapsed - lastHudEmit > 0.065 || !raceStarted) {
-        lastHudEmit = raceElapsed;
+      let countdownText: string | null = null;
+      if (!raceStarted) {
+        countdownText = String(Math.max(1, Math.ceil(countdownRemaining)));
+      } else if (goBannerTimer > 0) {
+        countdownText = 'GO!';
+      }
+
+      const countdownChanged = countdownText !== lastCountdownSent;
+      if (countdownChanged || wallClockElapsed - lastHudEmit >= 0.075) {
+        lastHudEmit = wallClockElapsed;
+        lastCountdownSent = countdownText;
         const pSample = getSampleProgress(
           playerState.x,
           playerState.z,
@@ -1159,8 +1209,8 @@ export const RaceCanvas: React.FC<RaceCanvasProps> = ({
           if (rc.finished || rc.progress > playerProgress + 0.004) position++;
         }
 
-        const w = container.clientWidth || window.innerWidth;
-        const h = container.clientHeight || window.innerHeight;
+        const w = Math.max(1, container.clientWidth || window.innerWidth);
+        const h = Math.max(1, container.clientHeight || window.innerHeight);
         const projectNameplate = (
           id: string,
           name: string,
@@ -1209,13 +1259,6 @@ export const RaceCanvas: React.FC<RaceCanvasProps> = ({
           })),
         ];
 
-        let countdownText: string | null = null;
-        if (!raceStarted) {
-          countdownText = String(Math.max(1, Math.ceil(countdownRemaining)));
-        } else if (goBannerTimer > 0) {
-          countdownText = 'GO!';
-        }
-
         const kmh = Math.round(playerState.speedMs * 3.6);
         const gear = Math.max(1, Math.min(6, 1 + Math.floor(kmh / 38)));
         const gearSpan = 38;
@@ -1254,16 +1297,19 @@ export const RaceCanvas: React.FC<RaceCanvasProps> = ({
       }
     };
 
-    tick();
+    frameId = requestAnimationFrame(tick);
 
     return () => {
       disposed = true;
       cancelAnimationFrame(frameId);
       clearTimeout(timerId);
       soundEngine.stopEngine();
+      resizeObserver?.disconnect();
+      renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('resize', onResize);
+      window.removeEventListener('orientationchange', onResize);
       playerRig.dispose();
       remoteCars.forEach((r) => r.rig.dispose());
       opponents.forEach((o) => o.rig.dispose());

@@ -13,6 +13,8 @@ import {
   Info,
   Keyboard,
   Map as MapIcon,
+  Maximize2,
+  Minimize2,
   Pause,
   Play,
   Plus,
@@ -22,6 +24,11 @@ import {
   Users,
   Wrench,
 } from 'lucide-react';
+import {
+  exitAppFullscreen,
+  getNativeFullscreenElement,
+  requestAppFullscreen,
+} from './utils/fullscreen';
 import { soundEngine } from './audio/soundEngine';
 import { AboutUsModal } from './components/AboutUsModal';
 import { GarageCanvas } from './components/GarageCanvas';
@@ -70,6 +77,28 @@ import { RoomState, useMultiplayerClient } from './net/multiplayerClient';
 const UPGRADE_COST = 250;
 const COIN_PER_TRACK_PICKUP = 25;
 
+function createInitialTelemetry(totalLaps = 3): RaceTelemetry {
+  return {
+    countdownText: '4',
+    raceStarted: false,
+    speedKmh: 0,
+    gear: 1,
+    rpm01: 0.18,
+    nitro01: 1,
+    boosting: false,
+    currentLap: 1,
+    totalLaps,
+    trackCoinsCollected: 0,
+    position: 1,
+    totalRacers: 4,
+    elapsedSeconds: 0,
+    courseProgress01: 0,
+    nameplates: [],
+    minimapTrack: [],
+    minimapDots: [],
+  };
+}
+
 export function App() {
   const [save, setSave] = useState<SaveData>(() => loadSaveData());
   const pendingInviteRef = useRef<boolean>(
@@ -88,6 +117,10 @@ export function App() {
   const [showImportCar, setShowImportCar] = useState(false);
   const [showImportMap, setShowImportMap] = useState(false);
   const [hasTouchDevice, setHasTouchDevice] = useState(false);
+  const [nativeFullscreen, setNativeFullscreen] = useState(() =>
+    Boolean(getNativeFullscreenElement()),
+  );
+  const [expandedViewport, setExpandedViewport] = useState(false);
 
   // Race state
   const [raceRunId, setRaceRunId] = useState(1);
@@ -97,25 +130,7 @@ export function App() {
   const [activeMpRoom, setActiveMpRoom] = useState<RoomState | null>(null);
   const quickStartPendingRef = useRef(false);
 
-  const [telemetry, setTelemetry] = useState<RaceTelemetry>({
-    countdownText: '4',
-    raceStarted: false,
-    speedKmh: 0,
-    gear: 1,
-    rpm01: 0.18,
-    nitro01: 1,
-    boosting: false,
-    currentLap: 1,
-    totalLaps: 3,
-    trackCoinsCollected: 0,
-    position: 1,
-    totalRacers: 4,
-    elapsedSeconds: 0,
-    courseProgress01: 0,
-    nameplates: [],
-    minimapTrack: [],
-    minimapDots: [],
-  });
+  const [telemetry, setTelemetry] = useState<RaceTelemetry>(() => createInitialTelemetry(3));
 
   const mobileInputRef = useRef<MobileControlInput>({
     steer: 0,
@@ -139,12 +154,58 @@ export function App() {
     return () => window.removeEventListener('resize', detectTouch);
   }, []);
 
+  useEffect(() => {
+    const syncFullscreen = () => {
+      const isNative = Boolean(getNativeFullscreenElement());
+      setNativeFullscreen(isNative);
+      if (isNative) {
+        setExpandedViewport(false);
+      }
+      window.dispatchEvent(new Event('resize'));
+    };
+    document.addEventListener('fullscreenchange', syncFullscreen);
+    document.addEventListener('webkitfullscreenchange', syncFullscreen);
+    document.addEventListener('mozfullscreenchange', syncFullscreen);
+    document.addEventListener('MSFullscreenChange', syncFullscreen);
+    return () => {
+      document.removeEventListener('fullscreenchange', syncFullscreen);
+      document.removeEventListener('webkitfullscreenchange', syncFullscreen);
+      document.removeEventListener('mozfullscreenchange', syncFullscreen);
+      document.removeEventListener('MSFullscreenChange', syncFullscreen);
+    };
+  }, []);
+
+  const isFullscreen = nativeFullscreen || expandedViewport;
+
+  const handleToggleFullscreen = useCallback(async () => {
+    soundEngine.playUi('click');
+    if (getNativeFullscreenElement()) {
+      await exitAppFullscreen();
+      setExpandedViewport(false);
+      window.dispatchEvent(new Event('resize'));
+      return;
+    }
+    if (expandedViewport) {
+      setExpandedViewport(false);
+      window.dispatchEvent(new Event('resize'));
+      return;
+    }
+    const ok = await requestAppFullscreen(document.documentElement);
+    if (!ok || !getNativeFullscreenElement()) {
+      // Fallback for iOS Safari / restricted iframe sandboxes
+      setExpandedViewport(true);
+      window.scrollTo({ top: 1, behavior: 'instant' as ScrollBehavior });
+    }
+    window.dispatchEvent(new Event('resize'));
+  }, [expandedViewport]);
+
   const handleRemoteRaceStart = useCallback((startedRoom: RoomState) => {
     soundEngine.playUi('confirm');
     setActiveMpRoom(startedRoom);
     setRaceResult(null);
     setAutoReturnSec(null);
     setRacePaused(false);
+    setTelemetry(createInitialTelemetry(startedRoom.laps));
     setRaceRunId((n) => n + 1);
     setScreen('race');
   }, []);
@@ -486,6 +547,7 @@ export function App() {
       setRaceResult(null);
       setAutoReturnSec(null);
       setRacePaused(false);
+      setTelemetry(createInitialTelemetry(save.settings.preferredLaps));
       setRaceRunId((n) => n + 1);
       setScreen('race');
     }
@@ -661,7 +723,11 @@ export function App() {
         : '';
 
     return (
-      <div className="relative h-screen w-screen overflow-hidden bg-[#060b10] select-none">
+      <div
+        className={`app-viewport overflow-hidden bg-[#060b10] select-none ${
+          expandedViewport ? 'fixed inset-0 z-50 h-[100dvh] w-screen' : 'relative h-[100dvh] w-screen'
+        }`}
+      >
         <RaceCanvas
           playerCar={playerCar}
           upgradeLevel={upgradeLvl}
@@ -691,7 +757,7 @@ export function App() {
                   style={{
                     transform: `translate3d(${Math.round(np.x)}px, ${Math.round(np.y)}px, 0) translate(-50%, -100%)`,
                   }}
-                  className={`pointer-events-none absolute left-0 top-0 rounded px-2 py-0.5 text-[11px] font-bold tracking-wide shadow ${
+                  className={`pointer-events-none absolute left-0 top-0 rounded px-2 py-0.5 text-[10px] sm:text-[11px] font-bold tracking-wide shadow ${
                     np.isPlayer
                       ? 'border border-red-500/80 bg-[#0b131d]/90 text-red-300'
                       : 'border border-slate-700/70 bg-[#0b131d]/82 text-slate-200'
@@ -707,34 +773,39 @@ export function App() {
               ),
           )}
 
-        {/* Top-Left Telemetry Card */}
-        <div className="pointer-events-none absolute left-3 top-3 sm:left-4 sm:top-4 z-10 w-64 sm:w-72 rounded-2xl border border-slate-700/70 bg-[#080f17]/90 p-3 sm:p-3.5 shadow-xl">
-          <div className="flex items-center justify-between gap-2 text-[10px] sm:text-[11px] font-semibold text-red-400">
+        {/* Top-Left Telemetry Card (compact on Android portrait so top-right controls never collide) */}
+        <div className="pointer-events-none absolute left-2.5 top-2.5 sm:left-4 sm:top-4 z-10 w-[184px] sm:w-72 rounded-2xl border border-slate-700/70 bg-[#080f17]/90 p-2.5 sm:p-3.5 shadow-xl">
+          <div className="flex items-center justify-between gap-1.5 text-[10px] sm:text-[11px] font-semibold text-red-400">
             <span className="truncate">
               {activeMpRoom
                 ? `Peer ${activeMpRoom.roomId} · ${activeMapSpec.name}`
                 : activeMapSpec.name}
             </span>
-            <span className="text-slate-400 uppercase shrink-0">{effectiveWeather}</span>
+            <span
+              className={`uppercase shrink-0 ${
+                effectiveWeather === 'cyberpunk' ? 'text-cyan-400' : 'text-slate-400'
+              }`}
+            >
+              {effectiveWeather === 'cyberpunk' ? 'CYBER' : effectiveWeather}
+            </span>
           </div>
 
-          <div className="mt-1 flex items-baseline justify-between">
-            <div className="flex items-baseline gap-1.5 sm:gap-2">
-              <span className="text-3xl sm:text-4xl font-black tabular-nums text-white">
+          <div className="mt-1 flex items-baseline justify-between gap-1">
+            <div className="flex items-baseline gap-1 sm:gap-2">
+              <span className="text-2xl sm:text-4xl font-black tabular-nums text-white">
                 {String(telemetry.speedKmh).padStart(3, '0')}
               </span>
-              <span className="text-[11px] font-bold text-slate-400">KM/H</span>
-              <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-xs font-black text-amber-400">
+              <span className="text-[10px] sm:text-[11px] font-bold text-slate-400">KM/H</span>
+              <span className="rounded bg-slate-800 px-1 sm:px-1.5 py-0.5 font-mono text-[10px] sm:text-xs font-black text-amber-400">
                 G{telemetry.gear}
               </span>
             </div>
-            <div className="text-right">
-              <span className="text-xl sm:text-2xl font-black text-amber-400 tabular-nums">
+            <div className="text-right shrink-0">
+              <span className="text-lg sm:text-2xl font-black text-amber-400 tabular-nums">
                 {telemetry.position}
               </span>
-              <span className="text-xs sm:text-sm font-bold text-slate-400">
-                {' '}
-                / {telemetry.totalRacers}
+              <span className="text-[11px] sm:text-sm font-bold text-slate-400">
+                /{telemetry.totalRacers}
               </span>
             </div>
           </div>
@@ -750,8 +821,8 @@ export function App() {
           </div>
 
           {/* Nitrous Bar */}
-          <div className="mt-1.5 flex items-center gap-2">
-            <span className="flex items-center gap-1 text-[10px] font-bold text-sky-400">
+          <div className="mt-1.5 flex items-center gap-1.5 sm:gap-2">
+            <span className="flex items-center gap-0.5 sm:gap-1 text-[9px] sm:text-[10px] font-bold text-sky-400 shrink-0">
               <Flame className="h-3 w-3" /> NITRO
             </span>
             <div className="h-1.5 flex-1 rounded-full bg-slate-800 overflow-hidden">
@@ -762,14 +833,14 @@ export function App() {
                 style={{ width: `${Math.round(telemetry.nitro01 * 100)}%` }}
               />
             </div>
-            <span className="font-mono text-[10px] text-slate-400">Shift</span>
+            <span className="hidden sm:inline font-mono text-[10px] text-slate-400">Shift</span>
           </div>
 
-          <div className="mt-2 flex items-center justify-between text-[11px] font-bold text-slate-200 tabular-nums">
+          <div className="mt-1.5 sm:mt-2 flex items-center justify-between text-[10px] sm:text-[11px] font-bold text-slate-200 tabular-nums">
             <span>
-              LAP {telemetry.currentLap} / {telemetry.totalLaps}
+              LAP {telemetry.currentLap}/{telemetry.totalLaps}
             </span>
-            <span className="flex items-center gap-1 text-amber-400">
+            <span className="flex items-center gap-0.5 text-amber-400">
               <Coins className="h-3 w-3" /> +{telemetry.trackCoinsCollected * COIN_PER_TRACK_PICKUP}c
             </span>
             <span className="text-slate-300">{formatRaceTime(telemetry.elapsedSeconds)}</span>
@@ -782,8 +853,8 @@ export function App() {
           </div>
         </div>
 
-        {/* Top-Right Minimap + Control Mode Toggle + Pause */}
-        <div className="absolute right-3 top-3 sm:right-4 sm:top-4 z-10 flex items-start gap-2">
+        {/* Top-Right Minimap + Control Mode Toggle + Fullscreen + Pause */}
+        <div className="absolute right-2.5 top-2.5 sm:right-4 sm:top-4 z-10 flex items-start gap-1.5 sm:gap-2">
           {minimapPathD && (
             <div className="pointer-events-none hidden sm:block h-24 w-24 sm:h-28 sm:w-28 rounded-2xl border border-slate-700/70 bg-[#080f17]/88 p-2 shadow-xl">
               <svg viewBox="0 0 100 100" className="h-full w-full overflow-visible">
@@ -817,7 +888,7 @@ export function App() {
           )}
 
           {!raceResult && (
-            <div className="flex flex-col sm:flex-row gap-2">
+            <div className="flex flex-row flex-wrap justify-end gap-1.5 sm:gap-2">
               <button
                 type="button"
                 onClick={() => {
@@ -831,7 +902,8 @@ export function App() {
                   }));
                 }}
                 title="Toggle Mobile Touch Controls / PC Keyboard"
-                className="flex items-center gap-1.5 rounded-xl border border-slate-700 bg-[#0a121b]/90 px-3 py-2 text-[11px] font-bold text-slate-200 uppercase shadow-lg hover:bg-slate-800 cursor-pointer"
+                aria-label="Toggle Mobile Touch Controls or Keyboard"
+                className="flex h-10 sm:h-auto items-center gap-1.5 rounded-xl border border-slate-700 bg-[#0a121b]/90 px-2.5 sm:px-3 py-2 text-[11px] font-bold text-slate-200 uppercase shadow-lg hover:bg-slate-800 cursor-pointer"
               >
                 {showTouchControls ? (
                   <Gamepad2 className="h-4 w-4 text-red-400" />
@@ -845,13 +917,36 @@ export function App() {
 
               <button
                 type="button"
+                onClick={handleToggleFullscreen}
+                title={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+                aria-label={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+                className={`flex h-10 sm:h-auto items-center gap-1.5 rounded-xl border px-2.5 sm:px-3 py-2 text-[11px] font-bold uppercase shadow-lg cursor-pointer ${
+                  isFullscreen
+                    ? 'border-cyan-500/60 bg-cyan-950/80 text-cyan-200 hover:bg-cyan-900/80'
+                    : 'border-slate-700 bg-[#0a121b]/90 text-slate-200 hover:bg-slate-800'
+                }`}
+              >
+                {isFullscreen ? (
+                  <Minimize2 className="h-4 w-4 text-cyan-300" />
+                ) : (
+                  <Maximize2 className="h-4 w-4 text-slate-200" />
+                )}
+                <span className="hidden md:inline">
+                  {isFullscreen ? 'Exit Full' : 'Fullscreen'}
+                </span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => {
                   soundEngine.playUi('click');
                   setRacePaused(true);
                 }}
-                className="flex items-center gap-1.5 rounded-xl border border-slate-700 bg-[#0a121b]/90 px-3.5 py-2 text-xs font-extrabold tracking-wider text-white uppercase shadow-lg hover:bg-slate-800 cursor-pointer"
+                aria-label="Pause Race"
+                className="flex h-10 sm:h-auto items-center gap-1.5 rounded-xl border border-slate-700 bg-[#0a121b]/90 px-2.5 sm:px-3.5 py-2 text-xs font-extrabold tracking-wider text-white uppercase shadow-lg hover:bg-slate-800 cursor-pointer"
               >
-                <Pause className="h-4 w-4 text-red-400" /> Pause
+                <Pause className="h-4 w-4 text-red-400" />
+                <span className="hidden sm:inline">Pause</span>
               </button>
             </div>
           )}
@@ -868,18 +963,20 @@ export function App() {
         {/* Center Countdown */}
         {telemetry.countdownText && !racePaused && !raceResult && (
           <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
-            <div className="rounded-2xl border border-amber-500/40 bg-[#070d14]/82 px-10 py-5 text-6xl font-black tracking-tight text-amber-400 shadow-2xl">
+            <div className="rounded-2xl border border-amber-500/40 bg-[#070d14]/82 px-8 py-4 sm:px-10 sm:py-5 text-5xl sm:text-6xl font-black tracking-tight text-amber-400 shadow-2xl">
               {telemetry.countdownText}
             </div>
           </div>
         )}
 
-        {/* Multi-Touch Mobile Driving Controls (works in both portrait & landscape mobile, or toggled anytime) */}
+        {/* Multi-Touch Mobile Driving Controls (responsive for Android portrait & landscape) */}
         {showTouchControls && !racePaused && !raceResult && (
-          <div className="pointer-events-none absolute inset-x-3 sm:inset-x-5 bottom-4 z-10 flex items-end justify-between touch-none">
-            <div className="pointer-events-auto flex gap-2.5 touch-none">
+          <div className="pointer-events-none absolute inset-x-2.5 sm:inset-x-5 bottom-3 sm:bottom-4 z-10 flex items-end justify-between touch-none">
+            <div className="pointer-events-auto flex gap-2 sm:gap-2.5 touch-none">
               <button
                 type="button"
+                aria-label="Steer Left"
+                onContextMenu={(e) => e.preventDefault()}
                 onPointerDown={(e) => {
                   e.preventDefault();
                   e.currentTarget.setPointerCapture(e.pointerId);
@@ -894,12 +991,14 @@ export function App() {
                   steerPointersRef.current.left.delete(e.pointerId);
                   updateSteerFromSets();
                 }}
-                className="flex h-16 w-16 sm:h-18 sm:w-18 items-center justify-center rounded-2xl border border-slate-600/80 bg-[#0a121b]/88 text-white active:bg-red-600 touch-none select-none shadow-lg"
+                className="flex h-14 w-14 sm:h-18 sm:w-18 items-center justify-center rounded-2xl border border-slate-600/80 bg-[#0a121b]/88 text-white active:bg-red-600 touch-none select-none shadow-lg"
               >
-                <ChevronLeft className="h-8 w-8" />
+                <ChevronLeft className="h-7 w-7 sm:h-8 sm:w-8" />
               </button>
               <button
                 type="button"
+                aria-label="Steer Right"
+                onContextMenu={(e) => e.preventDefault()}
                 onPointerDown={(e) => {
                   e.preventDefault();
                   e.currentTarget.setPointerCapture(e.pointerId);
@@ -914,15 +1013,16 @@ export function App() {
                   steerPointersRef.current.right.delete(e.pointerId);
                   updateSteerFromSets();
                 }}
-                className="flex h-16 w-16 sm:h-18 sm:w-18 items-center justify-center rounded-2xl border border-slate-600/80 bg-[#0a121b]/88 text-white active:bg-red-600 touch-none select-none shadow-lg"
+                className="flex h-14 w-14 sm:h-18 sm:w-18 items-center justify-center rounded-2xl border border-slate-600/80 bg-[#0a121b]/88 text-white active:bg-red-600 touch-none select-none shadow-lg"
               >
-                <ChevronRight className="h-8 w-8" />
+                <ChevronRight className="h-7 w-7 sm:h-8 sm:w-8" />
               </button>
             </div>
 
-            <div className="pointer-events-auto flex items-end gap-2 touch-none">
+            <div className="pointer-events-auto flex flex-col items-end gap-1.5 sm:flex-row sm:items-end sm:gap-2 touch-none">
               <button
                 type="button"
+                onContextMenu={(e) => e.preventDefault()}
                 onPointerDown={(e) => {
                   e.preventDefault();
                   e.currentTarget.setPointerCapture(e.pointerId);
@@ -934,44 +1034,48 @@ export function App() {
                 onPointerCancel={() => {
                   mobileInputRef.current.boost = false;
                 }}
-                className="h-14 sm:h-16 rounded-2xl border border-sky-500/50 bg-[#0a121b]/88 px-3.5 sm:px-4 text-xs font-extrabold tracking-wider text-sky-300 uppercase active:bg-sky-600 active:text-white touch-none select-none shadow-lg"
+                className="h-11 sm:h-16 rounded-2xl border border-sky-500/50 bg-[#0a121b]/88 px-3.5 sm:px-4 text-[11px] sm:text-xs font-extrabold tracking-wider text-sky-300 uppercase active:bg-sky-600 active:text-white touch-none select-none shadow-lg"
               >
                 Nitro
               </button>
-              <button
-                type="button"
-                onPointerDown={(e) => {
-                  e.preventDefault();
-                  e.currentTarget.setPointerCapture(e.pointerId);
-                  mobileInputRef.current.brake = true;
-                }}
-                onPointerUp={() => {
-                  mobileInputRef.current.brake = false;
-                }}
-                onPointerCancel={() => {
-                  mobileInputRef.current.brake = false;
-                }}
-                className="h-16 sm:h-18 rounded-2xl border border-rose-500/50 bg-[#0a121b]/88 px-4 text-xs font-extrabold tracking-wider text-rose-300 uppercase active:bg-rose-600 active:text-white touch-none select-none shadow-lg"
-              >
-                Brake
-              </button>
-              <button
-                type="button"
-                onPointerDown={(e) => {
-                  e.preventDefault();
-                  e.currentTarget.setPointerCapture(e.pointerId);
-                  mobileInputRef.current.throttle = 1;
-                }}
-                onPointerUp={() => {
-                  mobileInputRef.current.throttle = 0;
-                }}
-                onPointerCancel={() => {
-                  mobileInputRef.current.throttle = 0;
-                }}
-                className="h-20 sm:h-22 rounded-2xl border border-emerald-500/50 bg-[#0a121b]/88 px-5 sm:px-6 text-xs font-extrabold tracking-wider text-emerald-300 uppercase active:bg-emerald-600 active:text-white touch-none select-none shadow-lg"
-              >
-                Gas
-              </button>
+              <div className="flex items-end gap-2 touch-none">
+                <button
+                  type="button"
+                  onContextMenu={(e) => e.preventDefault()}
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    mobileInputRef.current.brake = true;
+                  }}
+                  onPointerUp={() => {
+                    mobileInputRef.current.brake = false;
+                  }}
+                  onPointerCancel={() => {
+                    mobileInputRef.current.brake = false;
+                  }}
+                  className="h-14 sm:h-18 rounded-2xl border border-rose-500/50 bg-[#0a121b]/88 px-3.5 sm:px-4 text-[11px] sm:text-xs font-extrabold tracking-wider text-rose-300 uppercase active:bg-rose-600 active:text-white touch-none select-none shadow-lg"
+                >
+                  Brake
+                </button>
+                <button
+                  type="button"
+                  onContextMenu={(e) => e.preventDefault()}
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    mobileInputRef.current.throttle = 1;
+                  }}
+                  onPointerUp={() => {
+                    mobileInputRef.current.throttle = 0;
+                  }}
+                  onPointerCancel={() => {
+                    mobileInputRef.current.throttle = 0;
+                  }}
+                  className="h-16 sm:h-22 rounded-2xl border border-emerald-500/50 bg-[#0a121b]/88 px-5 sm:px-6 text-xs font-extrabold tracking-wider text-emerald-300 uppercase active:bg-emerald-600 active:text-white touch-none select-none shadow-lg"
+                >
+                  Gas
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -1148,13 +1252,35 @@ export function App() {
   }
 
   return (
-    <div className="relative h-screen w-screen overflow-hidden bg-[#060b10]">
+    <div
+      className={`app-viewport overflow-hidden bg-[#060b10] ${
+        expandedViewport ? 'fixed inset-0 z-50 h-[100dvh] w-screen' : 'relative h-[100dvh] w-screen'
+      }`}
+    >
       {/* 3D Garage Showroom */}
       <GarageCanvas
         car={activeGarageCar}
         upgradeLevel={perfLevel}
         qualityLevel={save.settings.qualityLevel}
       />
+
+      {/* Welcome screen Fullscreen control */}
+      {screen === 'welcome' && (
+        <button
+          type="button"
+          onClick={handleToggleFullscreen}
+          title={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+          aria-label={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+          className="absolute right-3 top-3 sm:right-4 sm:top-4 z-40 flex h-10 items-center gap-1.5 rounded-xl border border-white/15 bg-[#0A0C10]/94 px-3 py-2 text-xs font-bold text-slate-200 shadow-lg hover:border-red-500/60 hover:text-white cursor-pointer"
+        >
+          {isFullscreen ? (
+            <Minimize2 className="h-4 w-4 text-cyan-400" />
+          ) : (
+            <Maximize2 className="h-4 w-4 text-red-400" />
+          )}
+          <span>{isFullscreen ? 'Exit Full' : 'Fullscreen'}</span>
+        </button>
+      )}
 
       {/* Driver selection screen */}
       {screen === 'welcome' && (
@@ -1171,74 +1297,128 @@ export function App() {
 
       {/* Top Navigation Bar (visible once inside Garage) */}
       {screen !== 'welcome' && (
-        <header className="pointer-events-none absolute inset-x-3 top-3 sm:inset-x-4 sm:top-4 z-20 flex flex-wrap items-center justify-between gap-2.5">
-          <div className="pointer-events-auto flex items-center gap-2.5 sm:gap-3 rounded-2xl border border-white/10 bg-[#0A0C10]/94 px-3 sm:px-4 py-2 shadow-xl">
-            <div className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-xl bg-red-600 text-white shadow">
-              <Car className="h-4 w-4 sm:h-5 sm:w-5" />
+        <header className="pointer-events-none absolute inset-x-2.5 top-2.5 sm:inset-x-4 sm:top-4 z-20 flex flex-col gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="pointer-events-auto flex items-center gap-2 sm:gap-3 rounded-2xl border border-white/10 bg-[#0A0C10]/94 px-2.5 sm:px-4 py-1.5 sm:py-2 shadow-xl">
+              <div className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-xl bg-red-600 text-white shadow shrink-0">
+                <Car className="h-4 w-4 sm:h-5 sm:w-5" />
+              </div>
+              <div className="min-w-0">
+                <h1 className="font-display text-xs sm:text-sm font-bold tracking-wide text-white whitespace-nowrap">
+                  City Car Racing
+                </h1>
+                <p className="text-[10px] sm:text-[11px] font-semibold text-slate-400 truncate max-w-[190px] sm:max-w-none">
+                  {save.playerName} · Lv.{driverLevel} · {save.xp} XP
+                  {mp.peerId ? ` · ${mp.peerId}` : ''}
+                </p>
+              </div>
             </div>
-            <div>
-              <h1 className="font-display text-xs sm:text-sm font-bold tracking-wide text-white whitespace-nowrap">
-                City Car Racing
-              </h1>
-              <p className="text-[10px] sm:text-[11px] font-semibold text-slate-400 whitespace-nowrap">
-                {save.playerName} · Lv.{driverLevel} · {save.xp} XP
-                {mp.peerId ? ` · ${mp.peerId}` : ''}
-              </p>
+
+            <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 sm:gap-2">
+              <div className="flex h-9 sm:h-auto items-center gap-1.5 rounded-xl border border-amber-500/30 bg-[#0A0C10]/94 px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs font-extrabold text-amber-400 shadow tabular-nums">
+                <Coins className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                <span>{save.coins}</span>
+              </div>
+
+              {[
+                { id: 'multiplayer' as ScreenMode, label: 'Peer Room (4P)', icon: Users },
+                { id: 'collection' as ScreenMode, label: `${allCars.length} Cars`, icon: Car },
+                { id: 'profile' as ScreenMode, label: 'Profile', icon: User },
+                { id: 'achievements' as ScreenMode, label: 'Achievements', icon: Trophy },
+                { id: 'settings' as ScreenMode, label: 'Settings', icon: Settings },
+                { id: 'howToPlay' as ScreenMode, label: 'Controls', icon: HelpCircle },
+                { id: 'about' as ScreenMode, label: 'About Us', icon: Info },
+              ].map((nav) => {
+                const Icon = nav.icon;
+                const active = screen === nav.id;
+                return (
+                  <button
+                    key={nav.id}
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playUi('click');
+                      if (nav.id === 'collection') {
+                        setCollectionInspectIdx(save.selectedCarIndex);
+                      }
+                      if (nav.id === 'settings') {
+                        setSettingsReturnTo('garage');
+                      }
+                      setScreen(nav.id);
+                    }}
+                    title={nav.label}
+                    aria-label={nav.label}
+                    className={`flex h-9 sm:h-auto items-center gap-1.5 rounded-xl border px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs font-bold transition cursor-pointer whitespace-nowrap shrink-0 ${
+                      active
+                        ? 'border-red-500 bg-red-600 text-white'
+                        : 'border-white/10 bg-[#0A0C10]/94 text-slate-300 hover:border-red-500/60 hover:text-white'
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    <span className={nav.id === 'about' ? 'hidden xs:inline sm:inline' : 'hidden md:inline'}>
+                      {nav.label}
+                    </span>
+                  </button>
+                );
+              })}
+
+              <button
+                type="button"
+                onClick={handleToggleFullscreen}
+                title={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+                aria-label={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+                className={`flex h-9 sm:h-auto items-center gap-1.5 rounded-xl border px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs font-bold transition cursor-pointer whitespace-nowrap shrink-0 ${
+                  isFullscreen
+                    ? 'border-cyan-500/60 bg-cyan-950/85 text-cyan-200 hover:bg-cyan-900/85'
+                    : 'border-white/10 bg-[#0A0C10]/94 text-slate-300 hover:border-red-500/60 hover:text-white'
+                }`}
+              >
+                {isFullscreen ? (
+                  <Minimize2 className="h-3.5 w-3.5 text-cyan-300" />
+                ) : (
+                  <Maximize2 className="h-3.5 w-3.5" />
+                )}
+                <span className="hidden lg:inline">
+                  {isFullscreen ? 'Exit Full' : 'Fullscreen'}
+                </span>
+              </button>
             </div>
           </div>
 
-          <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 sm:gap-2">
-            <div className="flex items-center gap-1.5 rounded-xl border border-amber-500/30 bg-[#0A0C10]/94 px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs font-extrabold text-amber-400 shadow tabular-nums">
-              <Coins className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-              <span>{save.coins}</span>
-            </div>
+          {/* Non-overlapping Notification / Achievement Bar */}
+          {screen === 'garage' &&
+            (unlockedToast || save.achievements.some((a) => a.unlocked && !a.rewardClaimed)) && (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {save.achievements.some((a) => a.unlocked && !a.rewardClaimed) ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playUi('click');
+                      setScreen('achievements');
+                    }}
+                    className="pointer-events-auto flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-[#0b161d]/95 px-3 py-1.5 text-xs font-bold text-emerald-300 shadow cursor-pointer"
+                  >
+                    <Trophy className="h-3.5 w-3.5" />
+                    Claim Achievement Reward
+                  </button>
+                ) : (
+                  <span />
+                )}
 
-            {[
-              { id: 'multiplayer' as ScreenMode, label: 'Peer Room (4P)', icon: Users },
-              { id: 'collection' as ScreenMode, label: `${allCars.length} Cars`, icon: Car },
-              { id: 'profile' as ScreenMode, label: 'Profile', icon: User },
-              { id: 'achievements' as ScreenMode, label: 'Achievements', icon: Trophy },
-              { id: 'settings' as ScreenMode, label: 'Settings', icon: Settings },
-              { id: 'howToPlay' as ScreenMode, label: 'Controls', icon: HelpCircle },
-              { id: 'about' as ScreenMode, label: 'About Us', icon: Info },
-            ].map((nav) => {
-              const Icon = nav.icon;
-              const active = screen === nav.id;
-              return (
-                <button
-                  key={nav.id}
-                  type="button"
-                  onClick={() => {
-                    soundEngine.playUi('click');
-                    if (nav.id === 'collection') {
-                      setCollectionInspectIdx(save.selectedCarIndex);
-                    }
-                    if (nav.id === 'settings') {
-                      setSettingsReturnTo('garage');
-                    }
-                    setScreen(nav.id);
-                  }}
-                  className={`flex items-center gap-1.5 rounded-xl border px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs font-bold transition cursor-pointer whitespace-nowrap shrink-0 ${
-                    active
-                      ? 'border-red-500 bg-red-600 text-white'
-                      : 'border-white/10 bg-[#0A0C10]/94 text-slate-300 hover:border-red-500/60 hover:text-white'
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                  <span className={nav.id === 'about' ? 'inline' : 'hidden md:inline'}>
-                    {nav.label}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+                {unlockedToast && (
+                  <div className="pointer-events-none flex items-center gap-2 rounded-xl border border-amber-400/60 bg-[#0c141e]/95 px-3.5 py-1.5 text-xs font-bold text-amber-300 shadow-2xl">
+                    <Award className="h-4 w-4 shrink-0" />
+                    <span>{unlockedToast}</span>
+                  </div>
+                )}
+              </div>
+            )}
         </header>
       )}
 
       {/* Garage Control Dock */}
       {screen === 'garage' && (
         <div
-          className={`pointer-events-none absolute inset-x-0 bottom-3 sm:bottom-4 z-20 flex flex-col items-center px-3 sm:px-4 transition-transform duration-300 ${
+          className={`pointer-events-none absolute inset-x-0 bottom-2.5 sm:bottom-4 z-20 flex flex-col items-center px-2.5 sm:px-4 transition-transform duration-300 ${
             hudCollapsed ? 'translate-y-[calc(100%-26px)]' : 'translate-y-0'
           }`}
         >
@@ -1261,7 +1441,7 @@ export function App() {
             )}
           </button>
 
-          <div className="racing-scroll pointer-events-auto w-full max-w-[1100px] max-h-[60vh] sm:max-h-none sm:overflow-visible rounded-2xl border border-white/10 bg-[#0A0C10]/96 p-3.5 sm:p-4 shadow-2xl">
+          <div className="racing-scroll pointer-events-auto w-full max-w-[1100px] max-h-[54dvh] md:max-h-none md:overflow-visible rounded-2xl border border-white/10 bg-[#0A0C10]/96 p-3 sm:p-4 shadow-2xl">
             {/* Driver Identity: Switchable between Developer Drivers & Personal Custom Name */}
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
               <div className="flex flex-wrap items-center gap-1.5">
@@ -1431,9 +1611,9 @@ export function App() {
                   </button>
                 </div>
 
-                <div className="grid grid-cols-[1fr_auto] gap-1.5 items-center">
-                  <div className="flex items-center justify-between gap-1 rounded-xl border border-slate-800 bg-slate-900/90 p-1">
-                    {(['day', 'night', 'overcast'] as CircuitWeather[]).map((w) => (
+                <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-1.5 items-center">
+                  <div className="grid grid-cols-4 gap-1 rounded-xl border border-slate-800 bg-slate-900/90 p-1">
+                    {(['day', 'night', 'overcast', 'cyberpunk'] as CircuitWeather[]).map((w) => (
                       <button
                         key={w}
                         type="button"
@@ -1444,13 +1624,17 @@ export function App() {
                             settings: { ...prev.settings, weather: w },
                           }));
                         }}
-                        className={`flex-1 rounded-lg py-1 text-[10px] font-bold uppercase cursor-pointer ${
+                        className={`rounded-lg py-1.5 px-1 text-[10px] font-bold uppercase cursor-pointer truncate ${
                           save.settings.weather === w
-                            ? 'bg-slate-700 text-white'
-                            : 'text-slate-400 hover:text-slate-200'
+                            ? w === 'cyberpunk'
+                              ? 'bg-gradient-to-r from-cyan-600 to-fuchsia-600 text-white'
+                              : 'bg-slate-700 text-white'
+                            : w === 'cyberpunk'
+                              ? 'text-cyan-400 hover:text-cyan-200'
+                              : 'text-slate-400 hover:text-slate-200'
                         }`}
                       >
-                        {w}
+                        {w === 'cyberpunk' ? 'Cyber' : w}
                       </button>
                     ))}
                   </div>
@@ -1656,30 +1840,6 @@ export function App() {
           onClose={() => setShowImportMap(false)}
         />
       )}
-
-      {/* Achievement / Import Toast in Garage */}
-      {unlockedToast && screen === 'garage' && (
-        <div className="pointer-events-none absolute left-1/2 top-20 z-30 -translate-x-1/2 flex items-center gap-2 rounded-xl border border-amber-400/60 bg-[#0c141e]/95 px-4 py-2 text-xs font-bold text-amber-300 shadow-2xl">
-          <Award className="h-4 w-4" />
-          <span>{unlockedToast}</span>
-        </div>
-      )}
-
-      {/* Achievement Unclaimed Indicator */}
-      {screen === 'garage' &&
-        save.achievements.some((a) => a.unlocked && !a.rewardClaimed) && (
-          <button
-            type="button"
-            onClick={() => {
-              soundEngine.playUi('click');
-              setScreen('achievements');
-            }}
-            className="absolute left-3 sm:left-4 top-20 z-20 flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-[#0b161d]/95 px-3 py-1.5 text-xs font-bold text-emerald-300 shadow cursor-pointer"
-          >
-            <Trophy className="h-3.5 w-3.5" />
-            Claim Achievement Reward
-          </button>
-        )}
     </div>
   );
 }

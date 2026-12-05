@@ -7,7 +7,7 @@ const PORT = 3000;
 const HOST = '0.0.0.0';
 const MAX_ROOM_PLAYERS = 4;
 
-type WeatherMode = 'day' | 'night' | 'overcast';
+type WeatherMode = 'day' | 'night' | 'overcast' | 'cyberpunk';
 
 interface SharedCustomMap {
   id: string;
@@ -269,7 +269,9 @@ async function startServer() {
       if (type === 'room:create') {
         removePlayerFromRoom(peerId);
         const weather: WeatherMode =
-          msg.weather === 'night' || msg.weather === 'overcast' ? msg.weather : 'day';
+          msg.weather === 'night' || msg.weather === 'overcast' || msg.weather === 'cyberpunk'
+            ? msg.weather
+            : 'day';
         const mapId = String(msg.mapId || 'downtown_gp').slice(0, 48);
         const laps = Math.max(1, Math.min(6, Math.round(Number(msg.laps) || 3)));
         const customMap = sanitizeCustomMap(msg.customMap);
@@ -393,7 +395,12 @@ async function startServer() {
           player.ready = msg.ready;
         }
         if (player.isHost) {
-          if (msg.weather === 'day' || msg.weather === 'night' || msg.weather === 'overcast') {
+          if (
+            msg.weather === 'day' ||
+            msg.weather === 'night' ||
+            msg.weather === 'overcast' ||
+            msg.weather === 'cyberpunk'
+          ) {
             room.weather = msg.weather;
           }
           if (typeof msg.laps === 'number' && Number.isFinite(msg.laps)) {

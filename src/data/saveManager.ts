@@ -294,7 +294,9 @@ function normalizeSave(raw: Partial<SaveData> | null | undefined): SaveData {
       vibrationEnabled: raw.settings?.vibrationEnabled ?? true,
       cameraSensitivity: Math.max(0.25, Math.min(2.0, raw.settings?.cameraSensitivity ?? 1.0)),
       weather:
-        raw.settings?.weather === 'night' || raw.settings?.weather === 'overcast'
+        raw.settings?.weather === 'night' ||
+        raw.settings?.weather === 'overcast' ||
+        raw.settings?.weather === 'cyberpunk'
           ? raw.settings.weather
           : 'day',
       controlScheme:

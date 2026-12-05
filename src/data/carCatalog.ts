@@ -42,7 +42,7 @@ export const DRIVER_NAMES = [
   'Arti Shinde',
 ] as const;
 
-export type CircuitWeather = 'day' | 'night' | 'overcast';
+export type CircuitWeather = 'day' | 'night' | 'overcast' | 'cyberpunk';
 export type ControlScheme = 'auto' | 'touch' | 'keyboard';
 
 export interface CustomMapSpec {
@@ -53,6 +53,7 @@ export interface CustomMapSpec {
   points: Array<[number, number]>;
   defaultLaps?: number;
   hasWater?: boolean;
+  isCyberpunk?: boolean;
   environmentAssetId?: string;
   environmentFormat?: 'glb' | 'gltf' | 'fbx';
   sourceType: 'json' | 'geojson' | 'gpx' | 'model3d' | 'url';
@@ -65,6 +66,7 @@ export interface MapSpec {
   roadHalfWidth: number;
   points: Array<[number, number]>;
   hasWater?: boolean;
+  isCyberpunk?: boolean;
   buildingDensity: number;
   defaultLaps: number;
 }
@@ -89,6 +91,28 @@ export const BUILT_IN_MAPS: MapSpec[] = [
       [228, 152],
       [152, 225],
       [42, 205],
+    ],
+  },
+  {
+    id: 'cyberpunk_city',
+    name: 'Cyberpunk City',
+    subtitle: 'Neon megacity district · wet reflective asphalt, holo-arches & street chicanes',
+    roadHalfWidth: 9.8,
+    hasWater: false,
+    isCyberpunk: true,
+    buildingDensity: 1.0,
+    defaultLaps: 4,
+    points: [
+      [0, 150],
+      [0, -60],
+      [38, -178],
+      [152, -210],
+      [255, -135],
+      [215, -20],
+      [282, 75],
+      [238, 195],
+      [118, 240],
+      [28, 212],
     ],
   },
   {
