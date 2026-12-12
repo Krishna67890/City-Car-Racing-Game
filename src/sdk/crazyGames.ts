@@ -19,7 +19,7 @@ export interface CrazyBannerRequest {
 }
 
 interface RawCrazyGamesSDK {
-  environment?: 'crazygames' | 'local' | 'disabled';
+  environment?: CrazyEnvironment;
   init: () => Promise<void>;
   ad?: {
     requestAd?: (
@@ -85,6 +85,30 @@ type StatusListener = (snapshot: SdkStatusSnapshot) => void;
 const BANNER_COOLDOWN_MS = 20_500;
 const SDK_SCRIPT_ID = 'crazygames-sdk-v3-script';
 const SDK_WAIT_TIMEOUT_MS = 2_400;
+
+// Intercept asynchronous unhandled SDK rejections on non-CrazyGames domains (e.g. Vercel, localhost)
+if (typeof window !== 'undefined') {
+  window.addEventListener('unhandledrejection', (event) => {
+    const reason = event.reason;
+    if (
+      reason &&
+      typeof reason === 'object' &&
+      ('code' in reason || 'message' in reason)
+    ) {
+      const code = String((reason as { code?: string }).code || '');
+      const msg = String((reason as { message?: string }).message || '');
+      if (
+        code === 'sdkDisabled' ||
+        code === 'dataModuleDisabled' ||
+        code === 'userModuleDisabled' ||
+        msg.includes('CrazySDK is disabled') ||
+        msg.includes('dataModuleDisabled')
+      ) {
+        event.preventDefault();
+      }
+    }
+  });
+}
 
 class CrazyGamesBridge {
   private initPromise: Promise<SdkStatusSnapshot> | null = null;
@@ -156,7 +180,7 @@ class CrazyGamesBridge {
       return Promise.resolve(null);
     }
 
-    // Only wait if running in a hosted/CrazyGames environment or script tag is loading
+    // Only wait if script tag is loading
     const scriptEl = document.getElementById(SDK_SCRIPT_ID) as HTMLScriptElement | null;
     if (!scriptEl) {
       return Promise.resolve(null);
@@ -205,12 +229,35 @@ class CrazyGamesBridge {
           return this.getSnapshot();
         }
 
-        await sdk.init();
+        try {
+          await sdk.init();
+        } catch (initErr: unknown) {
+          const errMsg =
+            typeof initErr === 'object' && initErr && 'message' in initErr
+              ? String((initErr as { message?: string }).message)
+              : String(initErr);
+          this.initialized = true;
+          this.initializing = false;
+          this.environment = 'disabled';
+          this.userAccountAvailable = false;
+          this.dataModuleAvailable = false;
+          this.lastError = errMsg || 'CrazyGames SDK is disabled on this domain.';
+          this.emitStatus();
+          return this.getSnapshot();
+        }
+
         this.initialized = true;
         this.initializing = false;
         this.environment = sdk.environment ?? 'local';
 
-        // Probe optional user & cloud data capabilities without breaking local builds
+        if (this.environment === 'disabled') {
+          this.userAccountAvailable = false;
+          this.dataModuleAvailable = false;
+          this.emitStatus();
+          return this.getSnapshot();
+        }
+
+        // Probe optional user & cloud data capabilities without breaking local/disabled builds
         if (sdk.user) {
           try {
             const avail = sdk.user.isUserAccountAvailable;
@@ -243,7 +290,7 @@ class CrazyGamesBridge {
 
         if (sdk.data && typeof sdk.data.getItem === 'function') {
           try {
-            // Probe data module; throws dataModuleDisabled if disabled in CrazyGames Portal
+            // Probe data module; catches dataModuleDisabled gracefully
             sdk.data.getItem('__cg_probe__');
             this.dataModuleAvailable = true;
           } catch {
@@ -253,12 +300,17 @@ class CrazyGamesBridge {
 
         this.emitStatus();
         return this.getSnapshot();
-      } catch (err) {
+      } catch (err: unknown) {
+        const errMsg =
+          typeof err === 'object' && err && 'message' in err
+            ? String((err as { message?: string }).message)
+            : err instanceof Error
+              ? err.message
+              : 'CrazyGames SDK unavailable in current environment';
         this.initialized = true;
         this.initializing = false;
-        this.environment = 'standalone';
-        this.lastError =
-          err instanceof Error ? err.message : 'CrazyGames SDK unavailable in current environment';
+        this.environment = 'disabled';
+        this.lastError = errMsg;
         this.emitStatus();
         return this.getSnapshot();
       }
@@ -268,7 +320,7 @@ class CrazyGamesBridge {
   }
 
   public loadingStart(): void {
-    if (this.loadingStarted) return;
+    if (this.loadingStarted || this.environment === 'disabled' || this.environment === 'standalone') return;
     this.loadingStarted = true;
     const sdk = this.getRawSdk();
     try {
@@ -279,7 +331,7 @@ class CrazyGamesBridge {
   }
 
   public loadingStop(): void {
-    if (this.loadingStopped) return;
+    if (this.loadingStopped || this.environment === 'disabled' || this.environment === 'standalone') return;
     this.loadingStopped = true;
     const sdk = this.getRawSdk();
     try {
@@ -290,7 +342,7 @@ class CrazyGamesBridge {
   }
 
   public gameplayStart(): void {
-    if (this.gameplayActive) return;
+    if (this.gameplayActive || this.environment === 'disabled' || this.environment === 'standalone') return;
     this.gameplayActive = true;
     const sdk = this.getRawSdk();
     if (!this.initialized || !sdk?.game?.gameplayStart) return;
@@ -302,7 +354,7 @@ class CrazyGamesBridge {
   }
 
   public gameplayStop(): void {
-    if (!this.gameplayActive) return;
+    if (!this.gameplayActive || this.environment === 'disabled' || this.environment === 'standalone') return;
     this.gameplayActive = false;
     const sdk = this.getRawSdk();
     if (!this.initialized || !sdk?.game?.gameplayStop) return;
@@ -314,6 +366,7 @@ class CrazyGamesBridge {
   }
 
   public happytime(): void {
+    if (this.environment === 'disabled' || this.environment === 'standalone') return;
     const sdk = this.getRawSdk();
     if (!this.initialized || !sdk?.game?.happytime) return;
     try {
@@ -324,26 +377,24 @@ class CrazyGamesBridge {
   }
 
   public isAdAvailable(): boolean {
+    if (this.environment === 'disabled' || this.environment === 'standalone') return false;
     const sdk = this.getRawSdk();
-    return Boolean(
-      this.initialized &&
-        sdk?.ad?.requestAd &&
-        this.environment !== 'disabled' &&
-        this.environment !== 'standalone',
-    );
+    return Boolean(this.initialized && sdk?.ad?.requestAd);
   }
 
   public requestAd(type: 'midgame' | 'rewarded'): Promise<AdOutcome> {
     if (this.adInFlight) {
       return Promise.resolve('busy');
     }
-    const sdk = this.getRawSdk();
     if (
       !this.initialized ||
-      !sdk?.ad?.requestAd ||
       this.environment === 'disabled' ||
       this.environment === 'standalone'
     ) {
+      return Promise.resolve('unavailable');
+    }
+    const sdk = this.getRawSdk();
+    if (!sdk?.ad?.requestAd) {
       return Promise.resolve('unavailable');
     }
 
@@ -393,13 +444,15 @@ class CrazyGamesBridge {
     containerId: string,
     opts?: { responsive?: boolean; width?: number; height?: number },
   ): Promise<boolean> {
-    const sdk = this.getRawSdk();
     if (
       !this.initialized ||
-      !sdk?.banner ||
       this.environment === 'disabled' ||
       this.environment === 'standalone'
     ) {
+      return false;
+    }
+    const sdk = this.getRawSdk();
+    if (!sdk?.banner) {
       return false;
     }
 
@@ -430,6 +483,7 @@ class CrazyGamesBridge {
   }
 
   public async clearBanner(containerId: string): Promise<void> {
+    if (this.environment === 'disabled' || this.environment === 'standalone') return;
     const sdk = this.getRawSdk();
     if (!sdk?.banner) return;
     try {
@@ -440,6 +494,7 @@ class CrazyGamesBridge {
   }
 
   public async clearAllBanners(): Promise<void> {
+    if (this.environment === 'disabled' || this.environment === 'standalone') return;
     const sdk = this.getRawSdk();
     if (!sdk?.banner) return;
     try {
@@ -450,8 +505,16 @@ class CrazyGamesBridge {
   }
 
   public async promptLogin(): Promise<CrazyUser | null> {
+    if (
+      !this.initialized ||
+      !this.userAccountAvailable ||
+      this.environment === 'disabled' ||
+      this.environment === 'standalone'
+    ) {
+      return null;
+    }
     const sdk = this.getRawSdk();
-    if (!this.initialized || !this.userAccountAvailable || !sdk?.user?.showAuthPrompt) {
+    if (!sdk?.user?.showAuthPrompt) {
       return null;
     }
     try {
@@ -465,8 +528,16 @@ class CrazyGamesBridge {
   }
 
   public async refreshUser(): Promise<CrazyUser | null> {
+    if (
+      !this.initialized ||
+      !this.userAccountAvailable ||
+      this.environment === 'disabled' ||
+      this.environment === 'standalone'
+    ) {
+      return null;
+    }
     const sdk = this.getRawSdk();
-    if (!this.initialized || !this.userAccountAvailable || !sdk?.user?.getUser) {
+    if (!sdk?.user?.getUser) {
       return null;
     }
     try {
@@ -479,8 +550,16 @@ class CrazyGamesBridge {
   }
 
   public readCloudItem(key: string): string | null {
+    if (
+      !this.initialized ||
+      !this.dataModuleAvailable ||
+      this.environment === 'disabled' ||
+      this.environment === 'standalone'
+    ) {
+      return null;
+    }
     const sdk = this.getRawSdk();
-    if (!this.initialized || !this.dataModuleAvailable || !sdk?.data?.getItem) {
+    if (!sdk?.data?.getItem) {
       return null;
     }
     try {
@@ -491,8 +570,16 @@ class CrazyGamesBridge {
   }
 
   public writeCloudItem(key: string, value: string): boolean {
+    if (
+      !this.initialized ||
+      !this.dataModuleAvailable ||
+      this.environment === 'disabled' ||
+      this.environment === 'standalone'
+    ) {
+      return false;
+    }
     const sdk = this.getRawSdk();
-    if (!this.initialized || !this.dataModuleAvailable || !sdk?.data?.setItem) {
+    if (!sdk?.data?.setItem) {
       return false;
     }
     try {
@@ -504,8 +591,18 @@ class CrazyGamesBridge {
   }
 
   public async getXsollaUserToken(): Promise<{ token: string | null; reason?: string }> {
+    if (
+      !this.initialized ||
+      this.environment === 'disabled' ||
+      this.environment === 'standalone'
+    ) {
+      return {
+        token: null,
+        reason: 'CrazyGames SDK is running in standalone/local mode.',
+      };
+    }
     const sdk = this.getRawSdk();
-    if (!this.initialized || !sdk?.user) {
+    if (!sdk?.user) {
       return {
         token: null,
         reason: 'CrazyGames SDK is running in standalone/local mode.',
