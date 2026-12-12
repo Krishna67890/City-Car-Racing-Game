@@ -359,7 +359,17 @@ export function App() {
     setScreen('race');
   }, []);
 
-  const mp = useMultiplayerClient(handleRemoteRaceStart);
+  const isStaticCdnHost = typeof window !== 'undefined' && (
+    window.location.hostname.includes('vercel.app') ||
+    window.location.hostname.includes('crazygames') ||
+    window.location.hostname.includes('github.io') ||
+    window.location.hostname.includes('netlify.app')
+  );
+
+  const mp = useMultiplayerClient(
+    handleRemoteRaceStart,
+    screen === 'multiplayer' || !isStaticCdnHost,
+  );
   const finishOrderRef = useRef(mp.finishOrder);
   useEffect(() => {
     finishOrderRef.current = mp.finishOrder;

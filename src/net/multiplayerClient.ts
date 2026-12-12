@@ -114,7 +114,10 @@ export interface EmitRaceStatePayload {
   aiStates?: AiPeerSnapshot[];
 }
 
-export function useMultiplayerClient(onRemoteRaceStart?: (room: RoomState) => void) {
+export function useMultiplayerClient(
+  onRemoteRaceStart?: (room: RoomState) => void,
+  enabled: boolean = true,
+) {
   const wsRef = useRef<WebSocket | null>(null);
   const remotePeersRef = useRef<Map<string, RemotePeerSnapshot>>(new Map());
   const aiPeersRef = useRef<Map<string, AiPeerSnapshot>>(new Map());
@@ -137,6 +140,11 @@ export function useMultiplayerClient(onRemoteRaceStart?: (room: RoomState) => vo
   }, [peerId]);
 
   useEffect(() => {
+    if (!enabled) {
+      setConnected(false);
+      return;
+    }
+
     let disposed = false;
     let reconnectTimer = 0;
     let failedAttempts = 0;

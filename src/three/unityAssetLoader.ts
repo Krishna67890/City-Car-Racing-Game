@@ -37,7 +37,25 @@ function loadFbxCached(url: string): Promise<THREE.Group> {
     fbxCache.set(
       url,
       new Promise((resolve, reject) => {
-        fbxLoader.load(url, resolve, undefined, reject);
+        const origWarn = console.warn;
+        console.warn = (...args: unknown[]) => {
+          if (typeof args[0] === 'string' && args[0].includes('TIF loader not found')) {
+            return;
+          }
+          origWarn.apply(console, args);
+        };
+        fbxLoader.load(
+          url,
+          (group) => {
+            console.warn = origWarn;
+            resolve(group);
+          },
+          undefined,
+          (err) => {
+            console.warn = origWarn;
+            reject(err);
+          },
+        );
       }),
     );
   }
