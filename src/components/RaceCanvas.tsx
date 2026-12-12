@@ -8,6 +8,7 @@ import {
   CustomMapSpec,
   DRIVER_NAMES,
   MapSpec,
+  RaceMode,
 } from '../data/carCatalog';
 import { soundEngine } from '../audio/soundEngine';
 import {
@@ -60,6 +61,11 @@ export interface RaceTelemetry {
   position: number;
   totalRacers: number;
   elapsedSeconds: number;
+  currentLapTime: number;
+  bestLapTime: number;
+  lastLapTime: number;
+  distanceMeters: number;
+  raceMode: RaceMode;
   courseProgress01: number;
   nameplates: NameplateProjection[];
   minimapTrack: Array<{ nx: number; ny: number }>;
@@ -70,12 +76,18 @@ export interface RaceFinishPayload {
   position: number;
   totalRacers: number;
   finishTime: number;
+  bestLapTime: number;
+  distanceMeters: number;
+  cleanLaps: number;
   lapsCompleted: number;
   trackCoinsCollected: number;
   mapName: string;
+  mapId: string;
   winnerName: string;
   topSpeedKmh: number;
+  raceMode: RaceMode;
   opponentList: string[];
+  standings: Array<{ name: string; position: number; isPlayer: boolean }>;
 }
 
 export interface MobileControlInput {
@@ -97,17 +109,20 @@ export interface MultiplayerRaceConfig {
 interface RaceCanvasProps {
   playerCar: CarSpec;
   upgradeLevel: number;
+  customPaintHex?: string;
   playerName: string;
   selectedDriverIndex: number;
   mapSpec: MapSpec | CustomMapSpec;
   totalLaps: number;
   weather: CircuitWeather;
+  raceMode: RaceMode;
   qualityLevel: number;
   cameraSensitivity: number;
   paused: boolean;
   raceRunId: number;
   mobileInputRef: React.MutableRefObject<MobileControlInput>;
   multiplayer?: MultiplayerRaceConfig | null;
+  onRaceStart?: () => void;
   onTrackCoin?: (coinsPicked: number) => void;
   onTelemetry: (t: RaceTelemetry) => void;
   onFinish: (result: RaceFinishPayload) => void;
@@ -181,17 +196,20 @@ function shortestAngleDiff(from: number, to: number): number {
 export const RaceCanvas: React.FC<RaceCanvasProps> = ({
   playerCar,
   upgradeLevel,
+  customPaintHex,
   playerName,
   selectedDriverIndex,
   mapSpec,
   totalLaps,
   weather,
+  raceMode,
   qualityLevel,
   cameraSensitivity,
   paused,
   raceRunId,
   mobileInputRef,
   multiplayer = null,
+  onRaceStart,
   onTrackCoin,
   onTelemetry,
   onFinish,
@@ -202,6 +220,7 @@ export const RaceCanvas: React.FC<RaceCanvasProps> = ({
   const telemetryCbRef = useRef(onTelemetry);
   const finishCbRef = useRef(onFinish);
   const coinCbRef = useRef(onTrackCoin);
+  const raceStartCbRef = useRef(onRaceStart);
   const mpConfigRef = useRef(multiplayer);
 
   useEffect(() => {
@@ -216,7 +235,8 @@ export const RaceCanvas: React.FC<RaceCanvasProps> = ({
     telemetryCbRef.current = onTelemetry;
     finishCbRef.current = onFinish;
     coinCbRef.current = onTrackCoin;
-  }, [onTelemetry, onFinish, onTrackCoin]);
+    raceStartCbRef.current = onRaceStart;
+  }, [onTelemetry, onFinish, onTrackCoin, onRaceStart]);
 
   useEffect(() => {
     mpConfigRef.current = multiplayer;
@@ -311,6 +331,7 @@ export const RaceCanvas: React.FC<RaceCanvasProps> = ({
       isSoftwareGl,
       maxAniso,
       upgradeLevel,
+      customPaintHex,
     );
     scene.add(playerRig.root);
 
@@ -375,6 +396,12 @@ export const RaceCanvas: React.FC<RaceCanvasProps> = ({
       lapsCompleted: 0,
       checkpointIdx: 0,
       lastCrossingTime: -10,
+      lapStartElapsed: 0,
+      bestLapTime: 0,
+      lastLapTime: 0,
+      distanceMeters: 0,
+      lapHadImpact: false,
+      cleanLaps: 0,
       highestSpeedKmh: 0,
       trackCoinsCollected: 0,
       lastSampleIdx: 0,
@@ -431,7 +458,8 @@ export const RaceCanvas: React.FC<RaceCanvasProps> = ({
       }
     }
 
-    // Fill remaining grid slots with CPU drivers
+    // Fill remaining grid slots with CPU drivers (Time Trial & Practice run solo when not in MP)
+    const isSoloMode = !mp && (raceMode === 'trial' || raceMode === 'practice');
     const opponents: OpponentState[] = [];
     if (mp && mp.room.aiOpponents && mp.room.aiOpponents.length > 0) {
       mp.room.aiOpponents.forEach((aiCfg) => {
@@ -469,7 +497,7 @@ export const RaceCanvas: React.FC<RaceCanvasProps> = ({
           lastSampleIdx: 0,
         });
       });
-    } else {
+    } else if (!isSoloMode) {
       const playerCarIdx = Math.max(
         0,
         CAR_CATALOG.findIndex((c) => c.id === playerCar.id),
@@ -479,6 +507,7 @@ export const RaceCanvas: React.FC<RaceCanvasProps> = ({
         ...remoteCars.map((r) => r.driverName.toLowerCase()),
       ]);
       const availableDrivers = DRIVER_NAMES.filter((d) => !usedDriverNames.has(d.toLowerCase()));
+      const champPaceBoost = raceMode === 'championship' ? 1.6 : 0;
       let aiIdx = 0;
       for (let slotIdx = 0; slotIdx < GRID_SLOTS.length; slotIdx++) {
         if (occupiedSlots.has(slotIdx)) continue;
@@ -501,7 +530,7 @@ export const RaceCanvas: React.FC<RaceCanvasProps> = ({
           z: pos.z,
           yaw: startYaw,
           speed: 0,
-          baseSpeed: g.aiSpeed,
+          baseSpeed: g.aiSpeed + champPaceBoost,
           steerAngle: 0,
           waypointIndex: 2,
           passedWaypoints: 0,
@@ -685,6 +714,7 @@ export const RaceCanvas: React.FC<RaceCanvasProps> = ({
             raceStarted = true;
             goBannerTimer = 1.0;
             soundEngine.playCountdownBeep(true);
+            raceStartCbRef.current?.();
           }
         } else {
           raceElapsed += dt;
@@ -788,6 +818,7 @@ export const RaceCanvas: React.FC<RaceCanvasProps> = ({
           playerState.x += playerState.vx * dt;
           playerState.z += playerState.vz * dt;
           playerState.speedMs = Math.hypot(playerState.vx, playerState.vz);
+          playerState.distanceMeters += playerState.speedMs * dt;
 
           const kmh = playerState.speedMs * 3.6;
           if (kmh > playerState.highestSpeedKmh) playerState.highestSpeedKmh = kmh;
@@ -825,6 +856,7 @@ export const RaceCanvas: React.FC<RaceCanvasProps> = ({
             playerState.z = pTrack.point.z + pTrack.right.z * clampedLat;
             playerState.vx *= 0.84;
             playerState.vz *= 0.84;
+            playerState.lapHadImpact = true;
             cameraShake = Math.max(cameraShake, Math.min(0.28, playerState.speedMs * 0.008));
             if (raceElapsed - lastImpactSound > 0.45 && playerState.speedMs > 8) {
               lastImpactSound = raceElapsed;
@@ -840,6 +872,8 @@ export const RaceCanvas: React.FC<RaceCanvasProps> = ({
               playerState.lapStarted = true;
               playerState.checkpointIdx = 0;
               playerState.lastCrossingTime = raceElapsed;
+              playerState.lapStartElapsed = raceElapsed;
+              playerState.lapHadImpact = false;
             }
           } else if (playerState.checkpointIdx < checkpoints.length) {
             const cp = checkpoints[playerState.checkpointIdx];
@@ -851,6 +885,17 @@ export const RaceCanvas: React.FC<RaceCanvasProps> = ({
             const dx0 = playerState.x - startSample.position.x;
             const dz0 = playerState.z - startSample.position.z;
             if (dx0 * dx0 + dz0 * dz0 < 180 && raceElapsed - playerState.lastCrossingTime > 3.0) {
+              const lapDuration = Math.max(1, raceElapsed - playerState.lapStartElapsed);
+              playerState.lastLapTime = lapDuration;
+              if (playerState.bestLapTime <= 0 || lapDuration < playerState.bestLapTime) {
+                playerState.bestLapTime = lapDuration;
+              }
+              if (!playerState.lapHadImpact) {
+                playerState.cleanLaps++;
+              }
+              playerState.lapHadImpact = false;
+              playerState.lapStartElapsed = raceElapsed;
+
               playerState.lapsCompleted++;
               playerState.checkpointIdx = 0;
               playerState.lastCrossingTime = raceElapsed;
@@ -901,16 +946,45 @@ export const RaceCanvas: React.FC<RaceCanvasProps> = ({
                   ...opponents.map((o) => o.driverName),
                 ];
 
+                // Compute full standings sorted by race progress for championship points
+                const racerProgressList: Array<{ name: string; score: number; isPlayer: boolean }> = [
+                  { name: playerName, score: lapGoal + 100 - position, isPlayer: true },
+                  ...opponents.map((o) => ({
+                    name: o.driverName,
+                    score: o.finished
+                      ? lapGoal + 100 - (earlierFinishers.indexOf(o.driverName) + 1)
+                      : getSampleProgress(o.x, o.z, o.lapsCompleted, o.lastSampleIdx).progress,
+                    isPlayer: false,
+                  })),
+                  ...remoteCars.map((rc) => ({
+                    name: rc.driverName,
+                    score: rc.finished ? lapGoal + 90 : rc.progress,
+                    isPlayer: false,
+                  })),
+                ];
+                racerProgressList.sort((a, b) => b.score - a.score);
+                const standings = racerProgressList.map((entry, idx) => ({
+                  name: entry.name,
+                  position: idx + 1,
+                  isPlayer: entry.isPlayer,
+                }));
+
                 finishCbRef.current({
                   position,
                   totalRacers,
                   finishTime: raceElapsed,
+                  bestLapTime: playerState.bestLapTime || raceElapsed,
+                  distanceMeters: Math.round(playerState.distanceMeters),
+                  cleanLaps: playerState.cleanLaps,
                   lapsCompleted: lapGoal,
                   trackCoinsCollected: playerState.trackCoinsCollected,
                   mapName: mapSpec.name,
+                  mapId: mapSpec.id,
                   winnerName,
                   topSpeedKmh: playerState.highestSpeedKmh,
+                  raceMode,
                   opponentList: oppNames,
+                  standings,
                 });
               }
             }
@@ -960,6 +1034,7 @@ export const RaceCanvas: React.FC<RaceCanvasProps> = ({
               playerState.z += (cdz / cDist) * push;
               playerState.vx *= 0.9;
               playerState.vz *= 0.9;
+              playerState.lapHadImpact = true;
               cameraShake = Math.max(cameraShake, 0.22);
               if (raceElapsed - lastImpactSound > 0.45) {
                 lastImpactSound = raceElapsed;
@@ -1072,6 +1147,7 @@ export const RaceCanvas: React.FC<RaceCanvasProps> = ({
               }
               playerState.vx *= 0.9;
               playerState.vz *= 0.9;
+              playerState.lapHadImpact = true;
               cameraShake = Math.max(cameraShake, 0.2);
               if (raceElapsed - lastImpactSound > 0.45) {
                 lastImpactSound = raceElapsed;
@@ -1111,6 +1187,8 @@ export const RaceCanvas: React.FC<RaceCanvasProps> = ({
             });
           }
         }
+      } else {
+        soundEngine.updateEngine(0, 0, false);
       }
 
       // Update Smoke Particles
@@ -1267,6 +1345,10 @@ export const RaceCanvas: React.FC<RaceCanvasProps> = ({
             ? 0.18
             : THREE.MathUtils.clamp(((kmh % gearSpan) / gearSpan) * 0.72 + 0.28, 0.25, 0.98);
 
+        const currentLapTime = playerState.lapStarted
+          ? Math.max(0, raceElapsed - playerState.lapStartElapsed)
+          : raceElapsed;
+
         telemetryCbRef.current({
           countdownText,
           raceStarted,
@@ -1281,6 +1363,11 @@ export const RaceCanvas: React.FC<RaceCanvasProps> = ({
           position: Math.max(1, Math.min(totalRacers, position)),
           totalRacers,
           elapsedSeconds: raceElapsed,
+          currentLapTime,
+          bestLapTime: playerState.bestLapTime,
+          lastLapTime: playerState.lastLapTime,
+          distanceMeters: Math.round(playerState.distanceMeters),
+          raceMode,
           courseProgress01: pSample.t,
           nameplates,
           minimapTrack,
@@ -1327,11 +1414,13 @@ export const RaceCanvas: React.FC<RaceCanvasProps> = ({
   }, [
     playerCar,
     upgradeLevel,
+    customPaintHex,
     playerName,
     selectedDriverIndex,
     mapSpec,
     lapGoal,
     weather,
+    raceMode,
     qualityLevel,
     raceRunId,
     mobileInputRef,

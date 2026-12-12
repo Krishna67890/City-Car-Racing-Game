@@ -44,6 +44,77 @@ export const DRIVER_NAMES = [
 
 export type CircuitWeather = 'day' | 'night' | 'overcast' | 'cyberpunk';
 export type ControlScheme = 'auto' | 'touch' | 'keyboard';
+export type RaceMode = 'quick' | 'trial' | 'circuit' | 'championship' | 'practice';
+
+export interface RaceModeInfo {
+  id: RaceMode;
+  name: string;
+  shortLabel: string;
+  description: string;
+  aiCount: number;
+  defaultLaps: number;
+}
+
+export const RACE_MODE_LIST: RaceModeInfo[] = [
+  {
+    id: 'quick',
+    name: 'Quick Race',
+    shortLabel: 'Quick Race',
+    description: '4-car grid race against competitive AI on any track.',
+    aiCount: 3,
+    defaultLaps: 3,
+  },
+  {
+    id: 'circuit',
+    name: 'Circuit Racing',
+    shortLabel: 'Circuit',
+    description: 'Official 4-lap city showdown with full championship points.',
+    aiCount: 3,
+    defaultLaps: 4,
+  },
+  {
+    id: 'trial',
+    name: 'Time Trial',
+    shortLabel: 'Time Trial',
+    description: 'Solo hot-lap attack to beat track and global lap records.',
+    aiCount: 0,
+    defaultLaps: 3,
+  },
+  {
+    id: 'championship',
+    name: 'AI Championship',
+    shortLabel: 'Championship',
+    description: '3-round series across Downtown, Cyberpunk City & Apex Speedway.',
+    aiCount: 3,
+    defaultLaps: 3,
+  },
+  {
+    id: 'practice',
+    name: 'Practice Mode',
+    shortLabel: 'Practice',
+    description: 'Free solo laps to master braking lines, corners, and nitro.',
+    aiCount: 0,
+    defaultLaps: 5,
+  },
+];
+
+export const CHAMPIONSHIP_SERIES_MAPS = [
+  'downtown_gp',
+  'cyberpunk_city',
+  'apex_highway',
+] as const;
+
+export const GARAGE_PAINT_SWATCHES: Array<{ name: string; hex: string }> = [
+  { name: 'Factory Spec', hex: '' },
+  { name: 'Racing Red', hex: '#dc2626' },
+  { name: 'Obsidian', hex: '#181c24' },
+  { name: 'Cobalt Blue', hex: '#1d4ed8' },
+  { name: 'Pearl White', hex: '#e5ecf4' },
+  { name: 'Sunset Orange', hex: '#ea580c' },
+  { name: 'Emerald GT', hex: '#059669' },
+  { name: 'Cyber Cyan', hex: '#06b6d4' },
+  { name: 'Champagne Gold', hex: '#ca8a04' },
+];
 
 export interface CustomMapSpec {
   id: string;
@@ -395,4 +466,9 @@ export function getCarSpec(index: number, customCars: CarSpec[] = []): CarSpec {
   const list = getAllCars(customCars);
   const clamped = Math.max(0, Math.min(list.length - 1, index));
   return list[clamped];
+}
+
+export function getEnginePowerHp(car: CarSpec, upgradeLevel = 0): number {
+  const baseHp = Math.round(240 + (car.speed * 2.8 + car.acceleration * 2.1));
+  return baseHp + Math.max(0, Math.min(5, upgradeLevel)) * 42;
 }

@@ -139,6 +139,8 @@ export function useMultiplayerClient(onRemoteRaceStart?: (room: RoomState) => vo
   useEffect(() => {
     let disposed = false;
     let reconnectTimer = 0;
+    let failedAttempts = 0;
+    let everConnected = false;
 
     const connect = () => {
       if (disposed) return;
@@ -149,6 +151,8 @@ export function useMultiplayerClient(onRemoteRaceStart?: (room: RoomState) => vo
 
       ws.onopen = () => {
         if (disposed) return;
+        everConnected = true;
+        failedAttempts = 0;
         setConnected(true);
         setError(null);
       };
@@ -234,11 +238,16 @@ export function useMultiplayerClient(onRemoteRaceStart?: (room: RoomState) => vo
         if (disposed) return;
         setConnected(false);
         wsRef.current = null;
-        reconnectTimer = window.setTimeout(connect, 2000);
+        failedAttempts += 1;
+        // On static CDN deployments without a WebSocket server, stop polling after 2 failed probes
+        if (!everConnected && failedAttempts >= 2) {
+          return;
+        }
+        reconnectTimer = window.setTimeout(connect, everConnected ? 2500 : 3500);
       };
 
       ws.onerror = () => {
-        // Closed handler triggers reconnect
+        // Closed handler handles graceful retry/backoff
       };
     };
 

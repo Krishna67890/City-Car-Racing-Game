@@ -6,22 +6,27 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  Clock,
   Coins,
   Flame,
   Gamepad2,
+  Globe,
   HelpCircle,
   Info,
   Keyboard,
   Map as MapIcon,
   Maximize2,
   Minimize2,
+  Palette,
   Pause,
   Play,
   Plus,
   Settings,
+  ShoppingBag,
   Trophy,
   User,
   Users,
+  Video,
   Wrench,
 } from 'lucide-react';
 import {
@@ -31,8 +36,11 @@ import {
 } from './utils/fullscreen';
 import { soundEngine } from './audio/soundEngine';
 import { AboutUsModal } from './components/AboutUsModal';
+import { CrazyBanner } from './components/CrazyBanner';
 import { GarageCanvas } from './components/GarageCanvas';
 import { ImportCarModal, ImportMapModal } from './components/ImportModals';
+import { LeaderboardModal } from './components/LeaderboardModal';
+import { LoadingScreen } from './components/LoadingScreen';
 import {
   AchievementsModal,
   CollectionModal,
@@ -50,34 +58,43 @@ import {
   RaceFinishPayload,
   RaceTelemetry,
 } from './components/RaceCanvas';
+import { COSMETIC_SHOP_ITEMS, CosmeticItem, ShopModal } from './components/ShopModal';
 import {
   BUILT_IN_MAPS,
   CAR_CATALOG,
   CarSpec,
+  CHAMPIONSHIP_SERIES_MAPS,
   CircuitWeather,
   CustomMapSpec,
   DRIVER_NAMES,
+  GARAGE_PAINT_SWATCHES,
   getAllCars,
   getBuiltInMap,
   getCarSpec,
+  getEnginePowerHp,
   MapSpec,
+  RACE_MODE_LIST,
+  RaceMode,
 } from './data/carCatalog';
 import {
   ACHIEVEMENT_DEFS,
   formatRaceTime,
   getPerformanceLevel,
   levelFromXp,
+  loadMergedCloudSave,
   loadSaveData,
   persistSaveData,
   SaveData,
   UPGRADE_STAGE_LABELS,
 } from './data/saveManager';
 import { RoomState, useMultiplayerClient } from './net/multiplayerClient';
+import { crazyGames, SdkStatusSnapshot } from './sdk/crazyGames';
 
 const UPGRADE_COST = 250;
 const COIN_PER_TRACK_PICKUP = 25;
+const REWARD_AD_COIN_BONUS = 150;
 
-function createInitialTelemetry(totalLaps = 3): RaceTelemetry {
+function createInitialTelemetry(totalLaps = 3, raceMode: RaceMode = 'quick'): RaceTelemetry {
   return {
     countdownText: '4',
     raceStarted: false,
@@ -92,6 +109,11 @@ function createInitialTelemetry(totalLaps = 3): RaceTelemetry {
     position: 1,
     totalRacers: 4,
     elapsedSeconds: 0,
+    currentLapTime: 0,
+    bestLapTime: 0,
+    lastLapTime: 0,
+    distanceMeters: 0,
+    raceMode,
     courseProgress01: 0,
     nameplates: [],
     minimapTrack: [],
@@ -122,15 +144,38 @@ export function App() {
   );
   const [expandedViewport, setExpandedViewport] = useState(false);
 
+  // CrazyGames SDK + Boot Loading + Race Modes
+  const [sdkSnapshot, setSdkSnapshot] = useState<SdkStatusSnapshot>(() =>
+    crazyGames.getSnapshot(),
+  );
+  const [bootLoading, setBootLoading] = useState(true);
+  const [bootProgress, setBootProgress] = useState(18);
+  const [bootStatus, setBootStatus] = useState('Initializing 3D Showroom...');
+  const [trialCarIds, setTrialCarIds] = useState<string[]>([]);
+  const [adBusy, setAdBusy] = useState(false);
+  const [resultBonusDoubled, setResultBonusDoubled] = useState(false);
+
   // Race state
   const [raceRunId, setRaceRunId] = useState(1);
   const [racePaused, setRacePaused] = useState(false);
   const [raceResult, setRaceResult] = useState<RaceFinishPayload | null>(null);
   const [autoReturnSec, setAutoReturnSec] = useState<number | null>(null);
   const [activeMpRoom, setActiveMpRoom] = useState<RoomState | null>(null);
+  const [activeRaceMode, setActiveRaceMode] = useState<RaceMode>(
+    () => save.settings.preferredRaceMode,
+  );
   const quickStartPendingRef = useRef(false);
 
-  const [telemetry, setTelemetry] = useState<RaceTelemetry>(() => createInitialTelemetry(3));
+  const screenRef = useRef(screen);
+  screenRef.current = screen;
+  const raceResultRef = useRef(raceResult);
+  raceResultRef.current = raceResult;
+  const activeMpRoomRef = useRef(activeMpRoom);
+  activeMpRoomRef.current = activeMpRoom;
+
+  const [telemetry, setTelemetry] = useState<RaceTelemetry>(() =>
+    createInitialTelemetry(3, save.settings.preferredRaceMode),
+  );
 
   const mobileInputRef = useRef<MobileControlInput>({
     steer: 0,
@@ -199,13 +244,117 @@ export function App() {
     window.dispatchEvent(new Event('resize'));
   }, [expandedViewport]);
 
+  // Boot Loading + CrazyGames SDK initialization + Cloud save merge
+  useEffect(() => {
+    let cancelled = false;
+    crazyGames.loadingStart();
+    const unsub = crazyGames.subscribe((snap) => {
+      if (!cancelled) setSdkSnapshot(snap);
+    });
+
+    crazyGames.registerAdAudioAndPauseHooks({
+      onPause: () => {
+        if (
+          screenRef.current === 'race' &&
+          !raceResultRef.current &&
+          !activeMpRoomRef.current
+        ) {
+          setRacePaused(true);
+        }
+      },
+      onResume: () => {
+        // Audio is automatically unmuted by bridge; keep pause overlay in solo race so player resumes intentionally
+      },
+      onMute: (muted) => {
+        soundEngine.setAdMuted(muted);
+      },
+    });
+
+    (async () => {
+      if (cancelled) return;
+      setBootProgress(44);
+      setBootStatus('Connecting CrazyGames SDK...');
+      await crazyGames.init();
+      if (cancelled) return;
+
+      setBootProgress(78);
+      setBootStatus('Syncing Profile & Circuit Tracks...');
+      const { merged, syncedFromCloud } = loadMergedCloudSave(loadSaveData());
+      if (syncedFromCloud && !cancelled) {
+        setSave(merged);
+        persistSaveData(merged);
+      }
+
+      if (cancelled) return;
+      setBootProgress(100);
+      setBootStatus('Ready for Grid');
+      crazyGames.loadingStop();
+      window.setTimeout(() => {
+        if (!cancelled) setBootLoading(false);
+      }, 180);
+    })();
+
+    return () => {
+      cancelled = true;
+      unsub();
+    };
+  }, []);
+
+  // Auto-pause & mute on browser tab hide / window blur
+  useEffect(() => {
+    const onVisibility = () => {
+      const hidden = document.hidden;
+      soundEngine.setFocusMuted(hidden);
+      if (
+        hidden &&
+        screenRef.current === 'race' &&
+        !raceResultRef.current &&
+        !activeMpRoomRef.current
+      ) {
+        setRacePaused(true);
+      }
+    };
+    const onBlur = () => {
+      soundEngine.setFocusMuted(true);
+      if (
+        screenRef.current === 'race' &&
+        !raceResultRef.current &&
+        !activeMpRoomRef.current
+      ) {
+        setRacePaused(true);
+      }
+    };
+    const onFocus = () => {
+      soundEngine.setFocusMuted(document.hidden);
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('blur', onBlur);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('blur', onBlur);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, []);
+
+  // Sync CrazyGames gameplayStart / gameplayStop lifecycle accurately
+  useEffect(() => {
+    if (screen !== 'race' || racePaused || Boolean(raceResult) || adBusy) {
+      crazyGames.gameplayStop();
+    } else if (telemetry.raceStarted) {
+      crazyGames.gameplayStart();
+    }
+  }, [screen, racePaused, raceResult, adBusy, telemetry.raceStarted]);
+
   const handleRemoteRaceStart = useCallback((startedRoom: RoomState) => {
     soundEngine.playUi('confirm');
     setActiveMpRoom(startedRoom);
+    setActiveRaceMode('quick');
     setRaceResult(null);
+    setResultBonusDoubled(false);
     setAutoReturnSec(null);
     setRacePaused(false);
-    setTelemetry(createInitialTelemetry(startedRoom.laps));
+    setTelemetry(createInitialTelemetry(startedRoom.laps, 'quick'));
     setRaceRunId((n) => n + 1);
     setScreen('race');
   }, []);
@@ -265,24 +414,29 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [screen, raceResult]);
 
-  // Auto-return to Garage after race completes
+  // Auto-return to Garage after race completes (paused while rewarded ad plays)
   useEffect(() => {
-    if (screen !== 'race' || !raceResult || autoReturnSec === null) return;
+    if (screen !== 'race' || !raceResult || autoReturnSec === null || adBusy) return;
     if (autoReturnSec <= 0) {
+      const wasSolo = !activeMpRoom;
       setRaceResult(null);
+      setResultBonusDoubled(false);
       setAutoReturnSec(null);
       if (activeMpRoom) {
         mp.resetLobby();
         setActiveMpRoom(null);
       }
       setScreen('garage');
+      if (wasSolo && crazyGames.isAdAvailable()) {
+        void crazyGames.requestAd('midgame');
+      }
       return;
     }
     const timer = window.setTimeout(() => {
       setAutoReturnSec((s) => (s !== null ? s - 1 : null));
     }, 1000);
     return () => window.clearTimeout(timer);
-  }, [screen, raceResult, autoReturnSec, activeMpRoom, mp]);
+  }, [screen, raceResult, autoReturnSec, adBusy, activeMpRoom, mp]);
 
   const updateSave = useCallback((updater: (prev: SaveData) => SaveData) => {
     setSave((prev) => {
@@ -365,7 +519,11 @@ export function App() {
       for (let i = 0; i < all.length; i++) {
         candidate = (candidate + step + all.length) % all.length;
         const c = all[candidate];
-        if (prev.unlockedCarIds.includes(c.id) || Boolean(c.isCustomImport)) {
+        if (
+          prev.unlockedCarIds.includes(c.id) ||
+          Boolean(c.isCustomImport) ||
+          trialCarIds.includes(c.id)
+        ) {
           return { ...prev, selectedCarIndex: candidate };
         }
       }
@@ -524,55 +682,250 @@ export function App() {
     [updateSave],
   );
 
-  const handleQuickPeerRace = () => {
-    soundEngine.playUi('confirm');
-    const car = getCarSpec(save.selectedCarIndex, save.customCars);
-    const upgradeLvl = getPerformanceLevel(save, car.id);
-    const customSpec =
-      save.customMaps.find((m) => m.id === save.settings.preferredMapId) || null;
-    if (mp.connected && mp.peerId) {
-      quickStartPendingRef.current = true;
-      mp.createRoom({
-        driverName: save.playerName,
-        carId: car.id,
-        upgradeLevel: upgradeLvl,
-        weather: save.settings.weather,
-        mapId: save.settings.preferredMapId,
-        laps: save.settings.preferredLaps,
-        customMap: customSpec,
-        fillWithAi: true,
+  const handleApplyCosmeticPaint = useCallback(
+    (carId: string, hex: string) => {
+      soundEngine.playUi('click');
+      updateSave((prev) => {
+        const nextColors = { ...prev.carColors };
+        if (!hex) {
+          delete nextColors[carId];
+        } else {
+          nextColors[carId] = hex;
+        }
+        return { ...prev, carColors: nextColors };
       });
-    } else {
+    },
+    [updateSave],
+  );
+
+  const handleUnlockCosmeticWithCoins = useCallback(
+    (item: CosmeticItem) => {
+      if (save.coins < item.coinCost || save.unlockedCosmetics.includes(item.id)) {
+        soundEngine.playUi('error');
+        return;
+      }
+      soundEngine.playUi('confirm');
+      const targetCarId = getCarSpec(save.selectedCarIndex, save.customCars).id;
+      updateSave((prev) => ({
+        ...prev,
+        coins: prev.coins - item.coinCost,
+        unlockedCosmetics: [...prev.unlockedCosmetics, item.id],
+        carColors: { ...prev.carColors, [targetCarId]: item.paintHex },
+      }));
+      setUnlockedToast(`Unlocked Livery: ${item.name}`);
+    },
+    [save.coins, save.unlockedCosmetics, save.selectedCarIndex, save.customCars, updateSave],
+  );
+
+  const handleRewardFreeCoins = useCallback(async () => {
+    if (adBusy || !crazyGames.isAdAvailable()) return;
+    setAdBusy(true);
+    const outcome = await crazyGames.requestAd('rewarded');
+    setAdBusy(false);
+    if (outcome === 'rewarded') {
+      soundEngine.playUi('confirm');
+      updateSave((prev) => ({ ...prev, coins: prev.coins + REWARD_AD_COIN_BONUS }));
+      setUnlockedToast(`Rewarded Ad Bonus: +${REWARD_AD_COIN_BONUS} Coins!`);
+    }
+  }, [adBusy, updateSave]);
+
+  const handleRewardTrialCar = useCallback(
+    async (carId: string, idx: number) => {
+      if (adBusy || !crazyGames.isAdAvailable()) return;
+      setAdBusy(true);
+      const outcome = await crazyGames.requestAd('rewarded');
+      setAdBusy(false);
+      if (outcome === 'rewarded') {
+        soundEngine.playUi('confirm');
+        setTrialCarIds((prev) => (prev.includes(carId) ? prev : [...prev, carId]));
+        updateSave((prev) => ({ ...prev, selectedCarIndex: idx }));
+        setUnlockedToast('Car Trial Unlocked for This Session!');
+      }
+    },
+    [adBusy, updateSave],
+  );
+
+  const handleRewardDoubleFinishBonus = useCallback(async () => {
+    if (adBusy || !raceResult || resultBonusDoubled || !crazyGames.isAdAvailable()) return;
+    setAdBusy(true);
+    const outcome = await crazyGames.requestAd('rewarded');
+    setAdBusy(false);
+    if (outcome === 'rewarded') {
+      soundEngine.playUi('confirm');
+      const baseBonus =
+        raceResult.raceMode === 'practice'
+          ? 60
+          : raceResult.raceMode === 'trial'
+            ? 240
+            : raceResult.position === 1
+              ? 500
+              : raceResult.position === 2
+                ? 320
+                : raceResult.position === 3
+                  ? 200
+                  : 120;
+      updateSave((prev) => ({ ...prev, coins: prev.coins + baseBonus }));
+      setResultBonusDoubled(true);
+      setUnlockedToast(`2x Finish Reward: +${baseBonus} Extra Coins!`);
+    }
+  }, [adBusy, raceResult, resultBonusDoubled, updateSave]);
+
+  const handlePromptCrazyLogin = useCallback(async () => {
+    const user = await crazyGames.promptLogin();
+    if (user) {
+      const { merged, syncedFromCloud } = loadMergedCloudSave(save);
+      if (syncedFromCloud) {
+        setSave(merged);
+        persistSaveData(merged);
+      }
+      setUnlockedToast(`Signed in as ${user.username}`);
+    }
+  }, [save]);
+
+  const launchLocalRace = useCallback(
+    (overrideMode?: RaceMode) => {
+      soundEngine.playUi('confirm');
+      const mode = overrideMode ?? save.settings.preferredRaceMode;
+      const laps =
+        mode === 'circuit' ? 4 : mode === 'championship' ? 3 : save.settings.preferredLaps;
+
+      let targetMapId = save.settings.preferredMapId;
+      if (mode === 'championship') {
+        const roundIdx = save.championship.roundIndex % CHAMPIONSHIP_SERIES_MAPS.length;
+        targetMapId = CHAMPIONSHIP_SERIES_MAPS[roundIdx];
+        updateSave((prev) => ({
+          ...prev,
+          settings: { ...prev.settings, preferredMapId: targetMapId },
+        }));
+      }
+
       setActiveMpRoom(null);
+      setActiveRaceMode(mode);
       setRaceResult(null);
+      setResultBonusDoubled(false);
       setAutoReturnSec(null);
       setRacePaused(false);
-      setTelemetry(createInitialTelemetry(save.settings.preferredLaps));
+      setTelemetry(createInitialTelemetry(laps, mode));
       setRaceRunId((n) => n + 1);
       setScreen('race');
-    }
+    },
+    [
+      save.settings.preferredRaceMode,
+      save.settings.preferredLaps,
+      save.settings.preferredMapId,
+      save.championship.roundIndex,
+      updateSave,
+    ],
+  );
+
+  const handleQuickPeerRace = () => {
+    launchLocalRace();
   };
 
   const handleRaceFinish = useCallback(
     (result: RaceFinishPayload) => {
+      crazyGames.gameplayStop();
       setRaceResult(result);
-      setAutoReturnSec(5);
+      setResultBonusDoubled(false);
+      setAutoReturnSec(6);
       const place = result.position;
-      const coins = place === 1 ? 500 : place === 2 ? 320 : place === 3 ? 200 : 120;
-      const xp = place === 1 ? 300 : place === 2 ? 200 : place === 3 ? 130 : 85;
+      const isSolo = result.raceMode === 'trial' || result.raceMode === 'practice';
+      const coins =
+        result.raceMode === 'practice'
+          ? 60
+          : result.raceMode === 'trial'
+            ? 240
+            : place === 1
+              ? 500
+              : place === 2
+                ? 320
+                : place === 3
+                  ? 200
+                  : 120;
+      const xp =
+        result.raceMode === 'practice'
+          ? 60
+          : result.raceMode === 'trial'
+            ? 180
+            : place === 1
+              ? 300
+              : place === 2
+                ? 200
+                : place === 3
+                  ? 130
+                  : 85;
       const opponents = result.opponentList.join(', ');
       const carName = getCarSpec(save.selectedCarIndex, save.customCars).displayName;
 
+      const prevBestMapLap = save.bestLapTimesByMap[result.mapId] ?? 0;
+      const isNewLapRecord =
+        result.bestLapTime > 0 && (prevBestMapLap <= 0 || result.bestLapTime < prevBestMapLap);
+
+      let isChampWinCelebration = false;
+
       updateSave((prev) => {
         const totalRaces = prev.stats.totalRaces + 1;
-        const wins = prev.stats.wins + (place === 1 ? 1 : 0);
-        const losses = prev.stats.losses + (place === 1 ? 0 : 1);
-        const podiums = prev.stats.podiums + (place <= 3 ? 1 : 0);
+        const wonRace = !isSolo && place === 1;
+        const wins = prev.stats.wins + (wonRace ? 1 : 0);
+        const losses = prev.stats.losses + (!isSolo && place !== 1 ? 1 : 0);
+        const podiums = prev.stats.podiums + (!isSolo && place <= 3 ? 1 : 0);
         const bestRaceTime =
           prev.stats.bestRaceTime <= 0 || result.finishTime < prev.stats.bestRaceTime
             ? result.finishTime
             : prev.stats.bestRaceTime;
+        const bestLapTime =
+          result.bestLapTime > 0 &&
+          (prev.stats.bestLapTime <= 0 || result.bestLapTime < prev.stats.bestLapTime)
+            ? result.bestLapTime
+            : prev.stats.bestLapTime;
         const topSpeedKmh = Math.max(prev.stats.topSpeedKmh, result.topSpeedKmh);
+        const totalDistanceMeters = prev.stats.totalDistanceMeters + result.distanceMeters;
+        const cleanLaps = prev.stats.cleanLaps + result.cleanLaps;
+
+        const nextLapMap = { ...prev.bestLapTimesByMap };
+        if (
+          result.bestLapTime > 0 &&
+          (!nextLapMap[result.mapId] || result.bestLapTime < nextLapMap[result.mapId])
+        ) {
+          nextLapMap[result.mapId] = result.bestLapTime;
+        }
+        const nextRaceMap = { ...prev.bestRaceTimesByMap };
+        if (!nextRaceMap[result.mapId] || result.finishTime < nextRaceMap[result.mapId]) {
+          nextRaceMap[result.mapId] = result.finishTime;
+        }
+
+        // Championship standings progression
+        let nextChampionship = prev.championship;
+        let championshipWins = prev.stats.championshipWins;
+        if (result.raceMode === 'championship') {
+          const ptsTable = [10, 6, 4, 2];
+          const basePoints =
+            prev.championship.roundIndex === 0 ? {} : { ...prev.championship.pointsByDriver };
+          for (const row of result.standings) {
+            const pts = ptsTable[row.position - 1] ?? 1;
+            basePoints[row.name] = (basePoints[row.name] ?? 0) + pts;
+          }
+          const sortedStandings = Object.entries(basePoints)
+            .map(([name, points]) => ({
+              name,
+              points,
+              isPlayer: name === prev.playerName,
+            }))
+            .sort((a, b) => b.points - a.points);
+
+          const finishedFinalRound = prev.championship.roundIndex >= 2;
+          if (finishedFinalRound && sortedStandings[0]?.isPlayer) {
+            championshipWins += 1;
+            isChampWinCelebration = true;
+          }
+          nextChampionship = {
+            active: !finishedFinalRound,
+            roundIndex: finishedFinalRound ? 0 : prev.championship.roundIndex + 1,
+            pointsByDriver: finishedFinalRound ? {} : basePoints,
+            lastStandings: sortedStandings,
+          };
+        }
+
         const factoryUnlocked = prev.unlockedCarIds.filter((id) =>
           CAR_CATALOG.some((c) => c.id === id),
         ).length;
@@ -583,6 +936,8 @@ export function App() {
           position: place,
           totalRacers: result.totalRacers,
           raceTime: result.finishTime,
+          bestLapTime: result.bestLapTime,
+          distanceMeters: result.distanceMeters,
           lapsCompleted: result.lapsCompleted,
           coinsAwarded: coins,
           trackCoinsCollected: result.trackCoinsCollected,
@@ -590,7 +945,7 @@ export function App() {
           opponents,
           carName,
           mapName: result.mapName,
-          mode: 'peer-room' as const,
+          mode: activeMpRoom ? ('peer-room' as const) : result.raceMode,
           dateUtc: new Date().toISOString(),
         };
 
@@ -601,12 +956,28 @@ export function App() {
           if (a.id === 'first_win') {
             return { ...a, progress: Math.max(a.progress, wins), unlocked: wins >= 1 };
           }
+          if (a.id === 'perfect_lap') {
+            return { ...a, progress: Math.max(a.progress, cleanLaps), unlocked: cleanLaps >= 1 };
+          }
           if (a.id === 'five_races') {
             return { ...a, progress: Math.max(a.progress, totalRaces), unlocked: totalRaces >= 5 };
+          }
+          if (a.id === 'ten_races') {
+            return { ...a, progress: Math.max(a.progress, totalRaces), unlocked: totalRaces >= 10 };
+          }
+          if (a.id === 'fifty_races') {
+            return { ...a, progress: Math.max(a.progress, totalRaces), unlocked: totalRaces >= 50 };
           }
           if (a.id === 'speed_demon') {
             const spd = Math.round(topSpeedKmh);
             return { ...a, progress: Math.max(a.progress, spd), unlocked: spd >= 220 };
+          }
+          if (a.id === 'racing_champion') {
+            return {
+              ...a,
+              progress: Math.max(a.progress, championshipWins),
+              unlocked: championshipWins >= 1,
+            };
           }
           if (a.id === 'peer_racer' && activeMpRoom) {
             return { ...a, progress: Math.max(a.progress, 1), unlocked: true };
@@ -632,14 +1003,60 @@ export function App() {
             losses,
             podiums,
             bestRaceTime,
+            bestLapTime,
             topSpeedKmh,
+            totalDistanceMeters,
+            cleanLaps,
+            championshipWins,
           },
+          bestLapTimesByMap: nextLapMap,
+          bestRaceTimesByMap: nextRaceMap,
+          championship: nextChampionship,
           recentRaces: [nextRecord, ...prev.recentRaces].slice(0, 20),
           achievements,
         };
       });
+
+      if ((!isSolo && place === 1) || isNewLapRecord || isChampWinCelebration) {
+        crazyGames.happytime();
+      }
+
+      // Non-blocking leaderboard score submission when backend API is configured
+      const submitPayload = (category: string, score: number) => {
+        if (!Number.isFinite(score) || score <= 0) return;
+        fetch('./api/leaderboards/submit', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            category,
+            playerName: sdkSnapshot.user?.username || save.playerName,
+            score,
+          }),
+        }).catch(() => {
+          // Ignore silently in static CDN or offline mode
+        });
+      };
+
+      if (result.bestLapTime > 0) {
+        submitPayload('fastest_lap', Math.round(result.bestLapTime * 1000));
+      }
+      submitPayload('best_race', Math.round(result.finishTime * 1000));
+      if (!isSolo && place === 1) {
+        submitPayload('total_wins', save.stats.wins + 1);
+      }
+      submitPayload('total_distance', Math.round(save.stats.totalDistanceMeters + result.distanceMeters));
     },
-    [save.selectedCarIndex, save.customCars, activeMpRoom, updateSave],
+    [
+      save.selectedCarIndex,
+      save.customCars,
+      save.bestLapTimesByMap,
+      save.playerName,
+      save.stats.wins,
+      save.stats.totalDistanceMeters,
+      sdkSnapshot.user?.username,
+      activeMpRoom,
+      updateSave,
+    ],
   );
 
   const mpConfig = useMemo(() => {
@@ -678,7 +1095,14 @@ export function App() {
     const playerCar = getCarSpec(save.selectedCarIndex, save.customCars);
     const upgradeLvl = getPerformanceLevel(save, playerCar.id);
     const effectiveWeather = activeMpRoom ? activeMpRoom.weather : save.settings.weather;
-    const effectiveLaps = activeMpRoom ? activeMpRoom.laps : save.settings.preferredLaps;
+    const effectiveMode: RaceMode = activeMpRoom ? 'quick' : activeRaceMode;
+    const effectiveLaps = activeMpRoom
+      ? activeMpRoom.laps
+      : effectiveMode === 'circuit'
+        ? 4
+        : effectiveMode === 'championship'
+          ? 3
+          : save.settings.preferredLaps;
 
     const activeMapSpec: MapSpec | CustomMapSpec =
       (activeMpRoom && activeMpRoom.customMap) ||
@@ -696,24 +1120,33 @@ export function App() {
     };
 
     const resultCoins = raceResult
-      ? raceResult.position === 1
-        ? 500
-        : raceResult.position === 2
-          ? 320
-          : raceResult.position === 3
-            ? 200
-            : 120
+      ? raceResult.raceMode === 'practice'
+        ? 60
+        : raceResult.raceMode === 'trial'
+          ? 240
+          : raceResult.position === 1
+            ? 500
+            : raceResult.position === 2
+              ? 320
+              : raceResult.position === 3
+                ? 200
+                : 120
       : 0;
     const resultXp = raceResult
-      ? raceResult.position === 1
-        ? 300
-        : raceResult.position === 2
-          ? 200
-          : raceResult.position === 3
-            ? 130
-            : 85
+      ? raceResult.raceMode === 'practice'
+        ? 60
+        : raceResult.raceMode === 'trial'
+          ? 180
+          : raceResult.position === 1
+            ? 300
+            : raceResult.position === 2
+              ? 200
+              : raceResult.position === 3
+                ? 130
+                : 85
       : 0;
     const raceTrackCoinBonus = (raceResult?.trackCoinsCollected ?? 0) * COIN_PER_TRACK_PICKUP;
+    const activeModeMeta = RACE_MODE_LIST.find((m) => m.id === effectiveMode);
 
     const minimapPathD =
       telemetry.minimapTrack.length > 2
@@ -731,17 +1164,20 @@ export function App() {
         <RaceCanvas
           playerCar={playerCar}
           upgradeLevel={upgradeLvl}
+          customPaintHex={save.carColors[playerCar.id]}
           playerName={save.playerName}
           selectedDriverIndex={save.selectedPlayerIndex}
           mapSpec={activeMapSpec}
           totalLaps={effectiveLaps}
           weather={effectiveWeather}
+          raceMode={effectiveMode}
           qualityLevel={save.settings.qualityLevel}
           cameraSensitivity={save.settings.cameraSensitivity}
           paused={racePaused}
           raceRunId={raceRunId}
           mobileInputRef={mobileInputRef}
           multiplayer={mpConfig}
+          onRaceStart={() => crazyGames.gameplayStart()}
           onTrackCoin={handleTrackCoin}
           onTelemetry={setTelemetry}
           onFinish={handleRaceFinish}
@@ -774,12 +1210,12 @@ export function App() {
           )}
 
         {/* Top-Left Telemetry Card (compact on Android portrait so top-right controls never collide) */}
-        <div className="pointer-events-none absolute left-2.5 top-2.5 sm:left-4 sm:top-4 z-10 w-[184px] sm:w-72 rounded-2xl border border-slate-700/70 bg-[#080f17]/90 p-2.5 sm:p-3.5 shadow-xl">
+        <div className="pointer-events-none absolute left-2.5 top-2.5 sm:left-4 sm:top-4 z-10 w-[192px] sm:w-76 rounded-2xl border border-slate-700/70 bg-[#080f17]/90 p-2.5 sm:p-3.5 shadow-xl">
           <div className="flex items-center justify-between gap-1.5 text-[10px] sm:text-[11px] font-semibold text-red-400">
             <span className="truncate">
               {activeMpRoom
                 ? `Peer ${activeMpRoom.roomId} · ${activeMapSpec.name}`
-                : activeMapSpec.name}
+                : `${activeModeMeta?.shortLabel ?? 'Race'} · ${activeMapSpec.name}`}
             </span>
             <span
               className={`uppercase shrink-0 ${
@@ -801,12 +1237,20 @@ export function App() {
               </span>
             </div>
             <div className="text-right shrink-0">
-              <span className="text-lg sm:text-2xl font-black text-amber-400 tabular-nums">
-                {telemetry.position}
-              </span>
-              <span className="text-[11px] sm:text-sm font-bold text-slate-400">
-                /{telemetry.totalRacers}
-              </span>
+              {effectiveMode === 'trial' || effectiveMode === 'practice' ? (
+                <span className="rounded bg-red-600/20 px-1.5 py-0.5 text-[10px] sm:text-xs font-black text-red-300 uppercase">
+                  {effectiveMode === 'trial' ? 'SOLO' : 'FREE'}
+                </span>
+              ) : (
+                <>
+                  <span className="text-lg sm:text-2xl font-black text-amber-400 tabular-nums">
+                    {telemetry.position}
+                  </span>
+                  <span className="text-[11px] sm:text-sm font-bold text-slate-400">
+                    /{telemetry.totalRacers}
+                  </span>
+                </>
+              )}
             </div>
           </div>
 
@@ -845,6 +1289,23 @@ export function App() {
             </span>
             <span className="text-slate-300">{formatRaceTime(telemetry.elapsedSeconds)}</span>
           </div>
+
+          <div className="mt-1 flex items-center justify-between text-[9px] sm:text-[10px] font-semibold text-slate-400 tabular-nums">
+            <span className="flex items-center gap-1">
+              <Clock className="h-2.5 w-2.5 text-slate-500" />
+              Lap: {formatRaceTime(telemetry.currentLapTime)}
+            </span>
+            <span>
+              Best:{' '}
+              {telemetry.bestLapTime > 0
+                ? formatRaceTime(telemetry.bestLapTime)
+                : '--:--'}
+            </span>
+            <span className="hidden sm:inline">
+              {(telemetry.distanceMeters / 1000).toFixed(2)} km
+            </span>
+          </div>
+
           <div className="mt-1.5 h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
             <div
               className="h-full bg-red-500 transition-all duration-100"
@@ -1129,44 +1590,61 @@ export function App() {
           </div>
         )}
 
-        {/* Race Results Modal with Auto-Return to Garage */}
+        {/* Race Results Modal with Rewarded Double Bonus & Auto-Return */}
         {raceResult && (
           <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#04080e]/88 p-4">
-            <div className="w-full max-w-md rounded-2xl border border-slate-700 bg-[#0c141e] p-6 shadow-2xl">
+            <div className="racing-scroll w-full max-w-md max-h-[92dvh] rounded-2xl border border-slate-700 bg-[#0c141e] p-5 sm:p-6 shadow-2xl">
               <p className="text-center text-xs font-bold text-red-400">
                 {activeMpRoom
                   ? `Peer Room ${activeMpRoom.roomId} · ${raceResult.mapName}`
-                  : `${raceResult.mapName} Complete`}
+                  : `${activeModeMeta?.name ?? 'Race'} · ${raceResult.mapName}`}
               </p>
               <h2
                 className={`mt-1 text-center text-3xl font-black tracking-tight ${
                   raceResult.position === 1 ? 'text-amber-400' : 'text-white'
                 }`}
               >
-                {raceResult.position === 1 ? 'YOU WIN!' : `FINISHED #${raceResult.position}`}
+                {raceResult.raceMode === 'practice'
+                  ? 'PRACTICE COMPLETE'
+                  : raceResult.raceMode === 'trial'
+                    ? 'TIME TRIAL COMPLETE'
+                    : raceResult.position === 1
+                      ? 'YOU WIN!'
+                      : `FINISHED #${raceResult.position}`}
               </h2>
 
-              <div className="mt-5 space-y-2 rounded-xl border border-slate-800 bg-slate-900/80 p-4 text-xs">
+              <div className="mt-4 space-y-2 rounded-xl border border-slate-800 bg-slate-900/80 p-4 text-xs">
                 <div className="flex justify-between">
                   <span className="text-slate-400">Driver</span>
                   <span className="font-bold text-white">{save.playerName}</span>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-400">Final Position</span>
-                  <span className="font-extrabold text-white tabular-nums">
-                    {raceResult.position} / {raceResult.totalRacers}
-                  </span>
-                </div>
+                {raceResult.raceMode !== 'trial' && raceResult.raceMode !== 'practice' && (
+                  <div className="flex justify-between">
+                    <span className="text-slate-400">Final Position</span>
+                    <span className="font-extrabold text-white tabular-nums">
+                      {raceResult.position} / {raceResult.totalRacers}
+                    </span>
+                  </div>
+                )}
                 <div className="flex justify-between">
                   <span className="text-slate-400">Race Time</span>
                   <span className="font-bold text-white tabular-nums">
                     {formatRaceTime(raceResult.finishTime)}
                   </span>
                 </div>
+                {raceResult.bestLapTime > 0 && (
+                  <div className="flex justify-between">
+                    <span className="text-slate-400">Best Lap</span>
+                    <span className="font-bold text-cyan-300 tabular-nums">
+                      {formatRaceTime(raceResult.bestLapTime)}
+                    </span>
+                  </div>
+                )}
                 <div className="flex justify-between">
-                  <span className="text-slate-400">Top Speed</span>
+                  <span className="text-slate-400">Top Speed / Distance</span>
                   <span className="font-bold text-white tabular-nums">
-                    {Math.round(raceResult.topSpeedKmh)} km/h
+                    {Math.round(raceResult.topSpeedKmh)} km/h ·{' '}
+                    {(raceResult.distanceMeters / 1000).toFixed(2)} km
                   </span>
                 </div>
                 <div className="flex justify-between">
@@ -1174,10 +1652,6 @@ export function App() {
                   <span className="font-bold text-amber-400 tabular-nums">
                     {raceResult.trackCoinsCollected} (+{raceTrackCoinBonus}c)
                   </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-400">Winner</span>
-                  <span className="font-bold text-amber-400">{raceResult.winnerName}</span>
                 </div>
                 {raceResult.opponentList.length > 0 && (
                   <div className="flex justify-between gap-4">
@@ -1190,15 +1664,54 @@ export function App() {
                 <div className="border-t border-slate-800 pt-2.5 flex justify-between font-extrabold">
                   <span className="text-slate-300">Finish Bonus + XP</span>
                   <span className="text-emerald-400 tabular-nums">
-                    +{resultCoins} Coins · +{resultXp} XP
+                    +{resultCoins * (resultBonusDoubled ? 2 : 1)} Coins · +{resultXp} XP
                   </span>
                 </div>
               </div>
 
+              {raceResult.raceMode === 'championship' &&
+                save.championship.lastStandings.length > 0 && (
+                  <div className="mt-3 rounded-xl border border-amber-500/30 bg-amber-950/20 p-3 text-xs">
+                    <p className="mb-1.5 font-extrabold text-amber-300 uppercase">
+                      {save.championship.active
+                        ? `Championship Standings (Next: Round ${save.championship.roundIndex + 1}/3)`
+                        : 'Final Championship Standings'}
+                    </p>
+                    <div className="space-y-1">
+                      {save.championship.lastStandings.map((row, idx) => (
+                        <div key={row.name} className="flex justify-between">
+                          <span className={row.isPlayer ? 'font-bold text-white' : 'text-slate-300'}>
+                            {idx + 1}. {row.name}
+                          </span>
+                          <span className="font-mono font-bold text-amber-400">{row.points} pts</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+              {!activeMpRoom && !resultBonusDoubled && crazyGames.isAdAvailable() && (
+                <button
+                  type="button"
+                  disabled={adBusy}
+                  onClick={() => void handleRewardDoubleFinishBonus()}
+                  className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl border border-amber-500/50 bg-amber-500/15 py-2.5 text-xs font-extrabold tracking-wider text-amber-300 uppercase hover:bg-amber-500/25 cursor-pointer"
+                >
+                  <Video className="h-4 w-4" />
+                  Watch Ad · 2x Finish Bonus (+{resultCoins} Coins)
+                </button>
+              )}
+
               {autoReturnSec !== null && (
                 <p className="mt-3 text-center text-xs font-semibold text-slate-400">
-                  Returning to Garage in{' '}
-                  <span className="font-bold text-red-400 tabular-nums">{autoReturnSec}s</span>...
+                  {adBusy ? (
+                    'Paused for Rewarded Ad...'
+                  ) : (
+                    <>
+                      Returning to Garage in{' '}
+                      <span className="font-bold text-red-400 tabular-nums">{autoReturnSec}s</span>...
+                    </>
+                  )}
                 </p>
               )}
 
@@ -1221,23 +1734,41 @@ export function App() {
                 ) : (
                   <button
                     type="button"
-                    onClick={handleQuickPeerRace}
+                    onClick={() => {
+                      const runNext = () => launchLocalRace(activeRaceMode);
+                      if (crazyGames.isAdAvailable() && activeRaceMode !== 'practice') {
+                        setAdBusy(true);
+                        void crazyGames.requestAd('midgame').finally(() => {
+                          setAdBusy(false);
+                          runNext();
+                        });
+                      } else {
+                        runNext();
+                      }
+                    }}
                     className="rounded-xl border border-slate-700 bg-slate-800 py-3 text-xs font-extrabold tracking-wider text-slate-200 uppercase hover:bg-slate-700 cursor-pointer"
                   >
-                    Race Again
+                    {activeRaceMode === 'championship' && save.championship.active
+                      ? `Round ${save.championship.roundIndex + 1}/3`
+                      : 'Race Again'}
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={() => {
                     soundEngine.playUi('back');
+                    const wasSolo = !activeMpRoom;
                     setRaceResult(null);
+                    setResultBonusDoubled(false);
                     setAutoReturnSec(null);
                     if (activeMpRoom) {
                       mp.resetLobby();
                       setActiveMpRoom(null);
                     }
                     setScreen('garage');
+                    if (wasSolo && crazyGames.isAdAvailable()) {
+                      void crazyGames.requestAd('midgame');
+                    }
                   }}
                   className="rounded-xl bg-red-600 py-3 text-xs font-extrabold tracking-wider text-white uppercase hover:bg-red-500 cursor-pointer"
                 >
@@ -1257,10 +1788,19 @@ export function App() {
         expandedViewport ? 'fixed inset-0 z-50 h-[100dvh] w-screen' : 'relative h-[100dvh] w-screen'
       }`}
     >
+      {bootLoading && (
+        <LoadingScreen
+          progressPct={bootProgress}
+          statusLabel={bootStatus}
+          environment={sdkSnapshot.environment}
+        />
+      )}
+
       {/* 3D Garage Showroom */}
       <GarageCanvas
         car={activeGarageCar}
         upgradeLevel={perfLevel}
+        customPaintHex={save.carColors[activeGarageCar.id]}
         qualityLevel={save.settings.qualityLevel}
       />
 
@@ -1300,15 +1840,24 @@ export function App() {
         <header className="pointer-events-none absolute inset-x-2.5 top-2.5 sm:inset-x-4 sm:top-4 z-20 flex flex-col gap-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="pointer-events-auto flex items-center gap-2 sm:gap-3 rounded-2xl border border-white/10 bg-[#0A0C10]/94 px-2.5 sm:px-4 py-1.5 sm:py-2 shadow-xl">
-              <div className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-xl bg-red-600 text-white shadow shrink-0">
-                <Car className="h-4 w-4 sm:h-5 sm:w-5" />
-              </div>
+              {sdkSnapshot.user?.profilePictureUrl ? (
+                <img
+                  src={sdkSnapshot.user.profilePictureUrl}
+                  alt={sdkSnapshot.user.username}
+                  referrerPolicy="no-referrer"
+                  className="h-8 w-8 sm:h-9 sm:w-9 rounded-xl border border-red-500/60 object-cover shrink-0"
+                />
+              ) : (
+                <div className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-xl bg-red-600 text-white shadow shrink-0">
+                  <Car className="h-4 w-4 sm:h-5 sm:w-5" />
+                </div>
+              )}
               <div className="min-w-0">
                 <h1 className="font-display text-xs sm:text-sm font-bold tracking-wide text-white whitespace-nowrap">
                   City Car Racing
                 </h1>
                 <p className="text-[10px] sm:text-[11px] font-semibold text-slate-400 truncate max-w-[190px] sm:max-w-none">
-                  {save.playerName} · Lv.{driverLevel} · {save.xp} XP
+                  {sdkSnapshot.user ? sdkSnapshot.user.username : save.playerName} · Lv.{driverLevel} · {save.xp} XP
                   {mp.peerId ? ` · ${mp.peerId}` : ''}
                 </p>
               </div>
@@ -1320,9 +1869,24 @@ export function App() {
                 <span>{save.coins}</span>
               </div>
 
+              {crazyGames.isAdAvailable() && (
+                <button
+                  type="button"
+                  disabled={adBusy}
+                  onClick={() => void handleRewardFreeCoins()}
+                  title="Watch Rewarded Ad for +150 Coins"
+                  className="flex h-9 sm:h-auto items-center gap-1 rounded-xl border border-amber-500/40 bg-amber-500/15 px-2.5 py-1.5 sm:py-2 text-xs font-extrabold text-amber-300 hover:bg-amber-500/25 cursor-pointer whitespace-nowrap"
+                >
+                  <Video className="h-3.5 w-3.5" />
+                  <span>+{REWARD_AD_COIN_BONUS}c</span>
+                </button>
+              )}
+
               {[
                 { id: 'multiplayer' as ScreenMode, label: 'Peer Room (4P)', icon: Users },
                 { id: 'collection' as ScreenMode, label: `${allCars.length} Cars`, icon: Car },
+                { id: 'leaderboards' as ScreenMode, label: 'Ranks', icon: Globe },
+                { id: 'shop' as ScreenMode, label: 'Shop', icon: ShoppingBag },
                 { id: 'profile' as ScreenMode, label: 'Profile', icon: User },
                 { id: 'achievements' as ScreenMode, label: 'Achievements', icon: Trophy },
                 { id: 'settings' as ScreenMode, label: 'Settings', icon: Settings },
@@ -1383,6 +1947,13 @@ export function App() {
               </button>
             </div>
           </div>
+
+          {/* Non-overlapping CrazyGames Responsive Banner in Garage Menu Only */}
+          <CrazyBanner
+            containerId="cg-banner-garage"
+            active={screen === 'garage' && !showImportCar && !showImportMap}
+            className="mx-auto"
+          />
 
           {/* Non-overlapping Notification / Achievement Bar */}
           {screen === 'garage' &&
@@ -1498,17 +2069,19 @@ export function App() {
               </div>
             </div>
 
-            <div className="grid gap-3.5 md:grid-cols-[1.25fr_1.15fr_1.45fr] md:items-center">
-              {/* Car, Upgrades & External 3D Car Import */}
+            <div className="grid gap-3.5 md:grid-cols-[1.25fr_1.1fr_1.55fr] md:items-center">
+              {/* Car, Paint Color, Upgrades & External 3D Car Import */}
               <div>
                 <div className="flex items-center gap-2 text-xs font-semibold text-slate-400">
                   <span className="text-red-500">Class {activeGarageCar.classLetter}</span>
                   <span aria-hidden="true">·</span>
+                  <span className="text-amber-400 tabular-nums">
+                    {getEnginePowerHp(activeGarageCar, perfLevel)} HP
+                  </span>
+                  <span aria-hidden="true">·</span>
                   <span className="tabular-nums">
                     {save.selectedCarIndex + 1} / {allCars.length}
                   </span>
-                  <span aria-hidden="true">·</span>
-                  <span className="hidden sm:inline">Drag car to inspect</span>
                 </div>
                 <h2 className="font-display mt-0.5 text-xl sm:text-2xl font-bold tracking-tight text-white truncate">
                   {activeGarageCar.displayName}
@@ -1516,6 +2089,55 @@ export function App() {
                 <p className="text-xs font-semibold text-red-400 truncate">
                   {UPGRADE_STAGE_LABELS[perfLevel]}
                 </p>
+
+                {/* Live 3D Paint Color Customization Swatches */}
+                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                  <Palette className="h-3.5 w-3.5 text-slate-400 mr-0.5" />
+                  {GARAGE_PAINT_SWATCHES.map((sw) => {
+                    const activeSwatch =
+                      (save.carColors[activeGarageCar.id] || '') === sw.hex;
+                    return (
+                      <button
+                        key={sw.name}
+                        type="button"
+                        title={sw.name}
+                        aria-label={`Paint ${sw.name}`}
+                        onClick={() => handleApplyCosmeticPaint(activeGarageCar.id, sw.hex)}
+                        className={`h-4 w-4 rounded-full border transition cursor-pointer ${
+                          activeSwatch
+                            ? 'scale-115 border-white ring-2 ring-red-500'
+                            : 'border-white/25 hover:scale-110'
+                        }`}
+                        style={{
+                          backgroundColor: sw.hex || activeGarageCar.primaryColor,
+                        }}
+                      />
+                    );
+                  })}
+                  {COSMETIC_SHOP_ITEMS.filter((item) =>
+                    save.unlockedCosmetics.includes(item.id),
+                  ).map((item) => {
+                    const activeSwatch =
+                      save.carColors[activeGarageCar.id] === item.paintHex;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        title={item.name}
+                        aria-label={`Paint ${item.name}`}
+                        onClick={() =>
+                          handleApplyCosmeticPaint(activeGarageCar.id, item.paintHex)
+                        }
+                        className={`h-4 w-4 rounded-full border transition cursor-pointer ${
+                          activeSwatch
+                            ? 'scale-115 border-amber-300 ring-2 ring-amber-400'
+                            : 'border-amber-400/60 hover:scale-110'
+                        }`}
+                        style={{ backgroundColor: item.paintHex }}
+                      />
+                    );
+                  })}
+                </div>
 
                 <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
                   <button
@@ -1572,8 +2194,38 @@ export function App() {
                 <StatBar label="Braking" value={activeGarageCar.braking} bonus={perfLevel} />
               </div>
 
-              {/* Map, Laps, Weather & Peer ID Race Launch */}
+              {/* Race Mode, Map, Laps, Weather & Launch */}
               <div className="flex flex-col gap-2">
+                {/* 5 Race Mode Selector */}
+                <div className="grid grid-cols-5 gap-1 rounded-xl border border-slate-800 bg-slate-900/90 p-1">
+                  {RACE_MODE_LIST.map((mode) => {
+                    const selected = save.settings.preferredRaceMode === mode.id;
+                    return (
+                      <button
+                        key={mode.id}
+                        type="button"
+                        title={mode.description}
+                        onClick={() => {
+                          soundEngine.playUi('click');
+                          updateSave((prev) => ({
+                            ...prev,
+                            settings: { ...prev.settings, preferredRaceMode: mode.id },
+                          }));
+                        }}
+                        className={`rounded-lg px-1 py-1 text-[10px] font-bold truncate cursor-pointer ${
+                          selected
+                            ? 'bg-red-600 text-white'
+                            : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        {mode.id === 'championship'
+                          ? `Champ R${save.championship.roundIndex + 1}`
+                          : mode.shortLabel}
+                      </button>
+                    );
+                  })}
+                </div>
+
                 <div className="flex items-center gap-1.5">
                   <div className="flex flex-1 items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900/90 px-2.5 py-1.5">
                     <MapIcon className="h-3.5 w-3.5 shrink-0 text-red-400" />
@@ -1681,7 +2333,8 @@ export function App() {
                     className="flex items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-[#151821] py-2.5 text-xs font-extrabold tracking-wide text-slate-100 uppercase transition-colors hover:border-red-500 hover:bg-[#1b1f2b] cursor-pointer whitespace-nowrap"
                   >
                     <Play className="h-3.5 w-3.5 fill-current text-red-500" />
-                    Quick Race
+                    {RACE_MODE_LIST.find((m) => m.id === save.settings.preferredRaceMode)
+                      ?.shortLabel ?? 'Quick Race'}
                   </button>
                 </div>
               </div>
@@ -1755,6 +2408,8 @@ export function App() {
         <CollectionModal
           save={save}
           inspectedIndex={collectionInspectIdx}
+          trialCarIds={trialCarIds}
+          adsAvailable={crazyGames.isAdAvailable()}
           onInspect={(idx) => {
             soundEngine.playUi('click');
             setCollectionInspectIdx(idx);
@@ -1764,7 +2419,31 @@ export function App() {
             updateSave((prev) => ({ ...prev, selectedCarIndex: idx }));
           }}
           onPurchaseCar={handlePurchaseCar}
+          onRewardTrialCar={(carId, idx) => void handleRewardTrialCar(carId, idx)}
           onOpenImportCar={() => setShowImportCar(true)}
+          onClose={() => {
+            soundEngine.playUi('back');
+            setScreen('garage');
+          }}
+        />
+      )}
+
+      {screen === 'leaderboards' && (
+        <LeaderboardModal
+          save={save}
+          onClose={() => {
+            soundEngine.playUi('back');
+            setScreen('garage');
+          }}
+        />
+      )}
+
+      {screen === 'shop' && (
+        <ShopModal
+          save={save}
+          selectedCarId={activeGarageCar.id}
+          onUnlockCosmeticWithCoins={handleUnlockCosmeticWithCoins}
+          onApplyCosmeticPaint={handleApplyCosmeticPaint}
           onClose={() => {
             soundEngine.playUi('back');
             setScreen('garage');
@@ -1775,6 +2454,8 @@ export function App() {
       {screen === 'profile' && (
         <ProfileModal
           save={save}
+          sdk={sdkSnapshot}
+          onPromptCrazyLogin={() => void handlePromptCrazyLogin()}
           onClose={() => {
             soundEngine.playUi('back');
             setScreen('garage');

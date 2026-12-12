@@ -19,6 +19,7 @@ import {
   DRIVER_NAMES,
   getAllCars,
   getCarSpec,
+  getEnginePowerHp,
 } from '../data/carCatalog';
 import {
   ACHIEVEMENT_DEFS,
@@ -31,6 +32,7 @@ import {
   SaveData,
   UPGRADE_STAGE_LABELS,
 } from '../data/saveManager';
+import { SdkStatusSnapshot } from '../sdk/crazyGames';
 
 export type ScreenMode =
   | 'welcome'
@@ -39,6 +41,8 @@ export type ScreenMode =
   | 'collection'
   | 'profile'
   | 'achievements'
+  | 'leaderboards'
+  | 'shop'
   | 'settings'
   | 'howToPlay'
   | 'about'
@@ -188,9 +192,12 @@ export const WelcomeDriverScreen: React.FC<WelcomeDriverScreenProps> = ({
 interface CollectionModalProps {
   save: SaveData;
   inspectedIndex: number;
+  trialCarIds: string[];
+  adsAvailable: boolean;
   onInspect: (idx: number) => void;
   onSelectCar: (idx: number) => void;
   onPurchaseCar: (carId: string, cost: number, idx: number) => void;
+  onRewardTrialCar: (carId: string, idx: number) => void;
   onOpenImportCar: () => void;
   onClose: () => void;
 }
@@ -198,17 +205,23 @@ interface CollectionModalProps {
 export const CollectionModal: React.FC<CollectionModalProps> = ({
   save,
   inspectedIndex,
+  trialCarIds,
+  adsAvailable,
   onInspect,
   onSelectCar,
   onPurchaseCar,
+  onRewardTrialCar,
   onOpenImportCar,
   onClose,
 }) => {
   const allCars = getAllCars(save.customCars);
   const car = getCarSpec(inspectedIndex, save.customCars);
-  const unlocked = save.unlockedCarIds.includes(car.id) || Boolean(car.isCustomImport);
+  const owned = save.unlockedCarIds.includes(car.id) || Boolean(car.isCustomImport);
+  const isTrialActive = trialCarIds.includes(car.id);
+  const unlocked = owned || isTrialActive;
   const canAfford = save.coins >= car.unlockCost;
   const perf = getPerformanceLevel(save, car.id);
+  const powerHp = getEnginePowerHp(car, perf);
 
   return (
     <div className="pointer-events-none absolute inset-0 z-30 flex items-end justify-between p-2.5 sm:p-4 md:items-center md:p-6">
@@ -216,10 +229,10 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
           <div>
             <p className="text-xs font-semibold text-red-500">
-              Showroom · {save.unlockedCarIds.length} / {allCars.length} Unlocked
+              Showroom · {save.unlockedCarIds.length} / {allCars.length} Owned
             </p>
             <h2 className="font-display text-lg sm:text-xl font-bold text-white">
-              {car.displayName} · Class {car.classLetter}
+              {car.displayName} · Class {car.classLetter} · {powerHp} HP
             </h2>
           </div>
           <div className="flex items-center gap-1.5">
@@ -284,11 +297,15 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
             <Coins className="h-4 w-4" /> {save.coins} Coins
           </span>
           <span className="font-semibold text-slate-400">
-            {unlocked ? 'Owned · Ready in Garage' : `Earn ${car.unlockCost} Coins in Races`}
+            {owned
+              ? 'Owned · Ready in Garage'
+              : isTrialActive
+                ? 'Session Trial Active'
+                : `Earn ${car.unlockCost} Coins in Races`}
           </span>
         </div>
 
-        <div className="mt-4">
+        <div className="mt-4 space-y-2">
           {unlocked ? (
             <button
               type="button"
@@ -298,21 +315,36 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
               }}
               className="w-full rounded-xl bg-red-600 py-3 text-xs font-extrabold tracking-wider text-white uppercase transition-colors hover:bg-red-500 cursor-pointer"
             >
-              {save.selectedCarIndex === inspectedIndex ? 'Currently Active' : 'Select This Car'}
+              {save.selectedCarIndex === inspectedIndex
+                ? 'Currently Active'
+                : isTrialActive && !owned
+                  ? 'Drive Trial Car'
+                  : 'Select This Car'}
             </button>
           ) : (
-            <button
-              type="button"
-              disabled={!canAfford}
-              onClick={() => onPurchaseCar(car.id, car.unlockCost, inspectedIndex)}
-              className={`w-full rounded-xl py-3 text-xs font-extrabold tracking-wider uppercase transition ${
-                canAfford
-                  ? 'bg-emerald-600 text-white hover:bg-emerald-500 cursor-pointer'
-                  : 'bg-slate-800 text-slate-500 cursor-not-allowed'
-              }`}
-            >
-              {canAfford ? `Unlock for ${car.unlockCost} Coins` : `Need ${car.unlockCost} Coins`}
-            </button>
+            <>
+              <button
+                type="button"
+                disabled={!canAfford}
+                onClick={() => onPurchaseCar(car.id, car.unlockCost, inspectedIndex)}
+                className={`w-full rounded-xl py-3 text-xs font-extrabold tracking-wider uppercase transition ${
+                  canAfford
+                    ? 'bg-emerald-600 text-white hover:bg-emerald-500 cursor-pointer'
+                    : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                }`}
+              >
+                {canAfford ? `Unlock for ${car.unlockCost} Coins` : `Need ${car.unlockCost} Coins`}
+              </button>
+              {adsAvailable && (
+                <button
+                  type="button"
+                  onClick={() => onRewardTrialCar(car.id, inspectedIndex)}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 py-2.5 text-xs font-extrabold tracking-wider text-amber-300 uppercase hover:bg-amber-500/25 cursor-pointer"
+                >
+                  <Play className="h-3.5 w-3.5 fill-current" /> Watch Ad · Try This Car Free
+                </button>
+              )}
+            </>
           )}
         </div>
       </div>
@@ -322,36 +354,77 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
 
 interface ProfileModalProps {
   save: SaveData;
+  sdk: SdkStatusSnapshot;
+  onPromptCrazyLogin: () => void;
   onClose: () => void;
 }
 
-export const ProfileModal: React.FC<ProfileModalProps> = ({ save, onClose }) => {
+export const ProfileModal: React.FC<ProfileModalProps> = ({
+  save,
+  sdk,
+  onPromptCrazyLogin,
+  onClose,
+}) => {
   const lvl = levelFromXp(save.xp);
   const progress = levelProgress01(save.xp);
   const winRate = getWinPercentage(save.stats);
+  const distKm = (save.stats.totalDistanceMeters / 1000).toFixed(2);
 
   return (
     <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#050608]/88 p-3 sm:p-4">
       <div className="racing-scroll w-full max-w-xl rounded-2xl border border-white/10 bg-[#0A0C10] p-4 sm:p-6 shadow-2xl max-h-[90dvh]">
-        <div className="mb-5 flex items-center justify-between border-b border-white/10 pb-4">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-red-600/30 bg-red-600/15 text-red-500">
-              <User className="h-6 w-6" />
-            </div>
+            {sdk.user?.profilePictureUrl ? (
+              <img
+                src={sdk.user.profilePictureUrl}
+                alt={sdk.user.username}
+                referrerPolicy="no-referrer"
+                className="h-11 w-11 rounded-xl border border-red-600/40 object-cover"
+              />
+            ) : (
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-red-600/30 bg-red-600/15 text-red-500">
+                <User className="h-6 w-6" />
+              </div>
+            )}
             <div>
               <h2 className="font-display text-xl font-bold text-white">{save.playerName}</h2>
               <p className="text-xs font-semibold text-slate-400">
                 Driver Level {lvl} · {save.xp} XP
+                {sdk.user ? ` · CG: ${sdk.user.username}` : ' · Guest Profile'}
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg border border-white/15 bg-[#151821] px-3 py-1.5 text-xs font-semibold text-slate-200 hover:border-red-500 hover:text-white cursor-pointer"
-          >
-            Back to Garage
-          </button>
+          <div className="flex items-center gap-2">
+            {sdk.userAccountAvailable && !sdk.user && (
+              <button
+                type="button"
+                onClick={onPromptCrazyLogin}
+                className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-red-500 cursor-pointer"
+              >
+                Sign in (CrazyGames)
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg border border-white/15 bg-[#151821] px-3 py-1.5 text-xs font-semibold text-slate-200 hover:border-red-500 hover:text-white cursor-pointer"
+            >
+              Back to Garage
+            </button>
+          </div>
+        </div>
+
+        <div className="mb-4 flex items-center justify-between rounded-xl border border-white/10 bg-[#12151C] px-3.5 py-2 text-[11px] text-slate-300">
+          <span>
+            Save Sync:{' '}
+            <strong className="text-white">
+              {sdk.dataModuleAvailable ? 'CrazyGames Cloud + Local' : 'Local Browser Storage'}
+            </strong>
+          </span>
+          <span className="text-slate-400">
+            {sdk.user ? 'Synced Account' : 'Guest Mode (Optional Sign-In)'}
+          </span>
         </div>
 
         <div className="mb-4">
@@ -367,19 +440,24 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ save, onClose }) => 
           </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 mb-5">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mb-5">
           {[
             { label: 'Total Races', val: String(save.stats.totalRaces) },
             { label: 'Wins / Losses', val: `${save.stats.wins} / ${save.stats.losses}` },
             { label: 'Win Rate', val: `${winRate.toFixed(0)}%` },
             {
-              label: 'Best Time',
+              label: 'Best Race Time',
               val: save.stats.bestRaceTime > 0 ? formatRaceTime(save.stats.bestRaceTime) : '--:--',
+            },
+            {
+              label: 'Best Lap Time',
+              val: save.stats.bestLapTime > 0 ? formatRaceTime(save.stats.bestLapTime) : '--:--',
             },
             {
               label: 'Top Speed',
               val: `${Math.round(save.stats.topSpeedKmh)} km/h`,
             },
+            { label: 'Distance', val: `${distKm} km` },
             { label: 'Coins', val: String(save.coins) },
           ].map((stat) => (
             <div
@@ -387,7 +465,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ save, onClose }) => 
               className="rounded-xl border border-white/10 bg-[#12151C] p-3"
             >
               <p className="text-[11px] font-semibold text-slate-400">{stat.label}</p>
-              <p className="mt-1 text-sm sm:text-base font-extrabold text-white tabular-nums">
+              <p className="mt-1 text-sm font-extrabold text-white tabular-nums">
                 {stat.val}
               </p>
             </div>

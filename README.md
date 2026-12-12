@@ -1,136 +1,86 @@
-# 🏎️ City Car Racing
+# City Car Racing
 
-### Experience the Thrill. Feel the Speed. Own the Road.
+**City Car Racing** is a browser-playable 3D arcade and circuit racing game built with **React 19, TypeScript, Three.js (`three`), Vite 6, Tailwind CSS, and Express/WebSocket (`ws`)**, powered by exported 3D vehicles, garage models, skies, textures, and audio from the **Unity project (`Assets/`)**.
 
-**City Car Racing** is a 3D car racing game developed as an Engineering Graphics Project at **Matoshri College of Engineering & Research Centre, Nashik**.
-
-Explore city racing environments, drive exciting vehicles, compete against AI opponents, and experience the thrill of racing.
+It is integrated with the **CrazyGames HTML5 SDK v3** while remaining 100% playable locally and offline in standard desktop and mobile browsers.
 
 ---
 
-## 🎮 About the Game
+## Key Features
 
-City Car Racing aims to deliver an exciting 3D driving and racing experience with immersive environments, multiple vehicles, and competitive racing challenges.
+### 3D Garage & Showroom
+- Interactive 360° 3D garage showroom (`GarageCanvas.tsx`) with Unity-exported garage & car models (`public/unity-assets/`).
+- **12 Factory Sports & Hypercars** (Fury, Diesel, Lagoon, Zegato, Megan, Thunder, Stranger, Caravan, Apex GT-R, Valkyrie RS, Phantom V12, Solaris Evo) plus custom **`.glb` / `.gltf` / `.fbx` 3D car imports**.
+- **Stage 1–5 Performance Upgrades** with live engine power calculation (`HP`) and **Live 3D Paint Color Customization** + Paddock Shop liveries.
 
-Our goal is to combine engaging gameplay, attractive 3D environments, and smooth vehicle controls into an enjoyable racing experience.
+### 5 Game Modes + 4 Built-in City Circuits
+- **Quick Race**: 4-car race against competitive AI opponents on any track.
+- **Circuit Racing**: Official 4-lap race with full standings.
+- **Time Trial**: Solo hot-lap attack to set personal and track lap records.
+- **AI Championship**: 3-round series across *Downtown GP*, *Cyberpunk City*, and *Apex Speedway* with cumulative F1-style points (`10 / 6 / 4 / 2`).
+- **Practice Mode**: Free solo laps to learn corners and test car upgrades.
+- **4 Tracks + Custom Maps**: *Downtown GP*, *Harbor Sprint*, *Cyberpunk City*, and *Apex Speedway*, plus **`.json` / `.geojson` / `.gpx`** map imports.
+- **4 Lighting / Weather Modes**: **Day**, **Night**, **Overcast**, and **Cyberpunk**.
 
-## ✨ Game Features
+### 4-Player Peer ID Rooms & Profiles
+- Host or join **4-player WebSocket rooms** (`server.ts` `/ws`) with shareable `PEER-XXXX` IDs, custom laps/map/weather setup, and automatic AI opponent fill for empty slots.
+- Switch anytime between the **4 developer drivers** (*Krishna Patil*, *Krutika Sonawne*, *Girish Sonar*, *Arti Shinde*) or a **personal custom driver name**.
+- Start with **0 Coins** — earn Coins by picking up spinning gold coins on the track (`+25c` each) and completing races, challenges, and achievements.
 
-- 🏎️ Multiple 3D vehicles
-- 🏙️ City racing environments
-- 🌞 Day and Night racing modes
-- 🏁 Four-lap racing challenges
-- 🤖 AI racing opponents
-- 🚗 Vehicle selection and garage showroom
-- 🎮 Driving and steering controls
-- 🏆 Achievements and player progression
-- 👤 Player profiles
-- ⚙️ Game settings
-- 🎨 Racing-themed user interface
-
-*Features are subject to ongoing development and testing.*
-
-## 🖼️ Game Screenshots
-
-### Garage Showroom
-![Garage Showroom](citycars/garage_captures/garage_showroom_view.png)
-
-### Garage Environment
-![Garage Environment](citycars/garage_captures/garage_window_view.png)
-
-### Race Countdown
-![Race Countdown](citycars/race_captures/city_circuit_countdown.jpg)
-
-### Racing Gameplay
-![Racing Gameplay](citycars/race_captures/city_circuit_race_start.jpg)
-
-## 🚘 Available Vehicles
-
-The project includes these vehicle models:
-
-- Caravan
-- Diesel
-- Fury
-- Lagoon
-- Megan
-- Stranger
-- Thunder
-- Zegato
-
-## 👨‍💻 Development Team
-
-Created with teamwork, creativity, and passion for game development.
-
-| Developer | Instagram |
-|---|---|
-| **Krishna Patil** | [@mr.krishna_rajput_12](https://www.instagram.com/mr.krishna_rajput_12/) |
-| **Girish Sonar** | [@gxirish](https://www.instagram.com/gxirish/) |
-| **Krutika Sonawne** | [@krutika_sonawane_26](https://www.instagram.com/krutika_sonawane_26/) |
-| **Arti Shinde** | [@artishinde1747](https://www.instagram.com/artishinde1747/) |
-
-## 🛠️ Technologies Used
-
-- **Game Engine:** Unity 6
-- **Programming Language:** C#
-- **3D Graphics:** Unity 3D
-- **Physics:** Unity Rigidbody and WheelCollider
-- **UI:** Unity UI and TextMeshPro
-- **Version Control:** Git and GitHub
-
-## Getting Started
-
-### Requirements
-
-- Unity Hub
-- Unity Editor version `6000.6.3f1`
-- Visual Studio or Visual Studio Code
-- Git
-
-### Installation
-
-1. Clone this repository:
-
-   ```bash
-   git clone https://github.com/Krishna67890/City-Car-Racing-Game.git
-   ```
-
-2. Open Unity Hub.
-3. Select **Add Project from Disk**.
-4. Choose the cloned `City-Car-Racing-Game` folder.
-5. Open it using the required Unity Editor version.
-6. Wait for assets and packages to import.
-
-## 🎓 Academic Project
-
-**Project Title:** City Car Racing
-
-**Project Category:** Engineering Graphics Project
-
-**College:** Matoshri College of Engineering & Research Centre, Nashik
-
-**Academic Year:** 2026
-
-## 🌟 Our Vision
-
-Our vision is to create an engaging racing game that combines creativity, 3D design, programming, teamwork, and interactive gameplay.
-
-## 📬 Connect With Our Team
-
-Explore our development team's Instagram profiles:
-
-- [Krishna Patil](https://www.instagram.com/mr.krishna_rajput_12/)
-- [Girish Sonar](https://www.instagram.com/gxirish/)
-- [Krutika Sonawne](https://www.instagram.com/krutika_sonawane_26/)
-- [Arti Shinde](https://www.instagram.com/artishinde1747/)
+### CrazyGames HTML5 SDK v3
+- Safe async SDK initialization (`src/sdk/crazyGames.ts`) with loading screen (`LoadingScreen.tsx`) and seamless local fallback.
+- Rewarded Ads (`+150c`, `Try Car Free`, `2x Finish Bonus`) and between-race Midgame Ads with strict audio mute + pause hooks.
+- Non-gameplay responsive Banner Ads (`CrazyBanner.tsx`) strictly outside race gameplay.
+- Gameplay lifecycle (`loadingStart/Stop`, `gameplayStart/Stop`, `happytime`), optional CrazyGames Account sign-in, Cloud Save merging (`ccr_save_v4`), Leaderboards UI + optional backend proxy (`/api/leaderboards`), and Paddock Shop Xsolla token probe.
 
 ---
 
-## © Copyright
+## Controls
 
-**City Car Racing – 2026**
+| Action | PC Keyboard | Mobile Touch |
+| --- | --- | --- |
+| Accelerate | `W` / `Up Arrow` | **Gas** pad |
+| Brake / Reverse | `S` / `Down Arrow` | **Brake** pad |
+| Steer Left / Right | `A` / `D` or `Left` / `Right` | **Left / Right** arrows |
+| Nitrous Boost | `Shift` / `N` | **Nitro** pad |
+| Handbrake / Drift | `Space` | — |
+| Pause / Resume | `Esc` | **Pause** button |
 
-Developed as an Engineering Graphics Project at **Matoshri College of Engineering & Research Centre, Nashik**.
+---
 
+## Quick Start (Local Development)
+
+```bash
+npm install
+npm run dev
+```
+
+Open `http://127.0.0.1:3000/` in your browser.
+- Production full-stack server: `npm run build && npm start`
+- Static CrazyGames CDN zip bundle: run `npm run build` and upload the contents of `dist/` (uses relative `./` paths).
+
+---
+
+## Repository Structure
+
+- `src/App.tsx` — Main application shell, SDK lifecycle, race modes, HUD, and Garage UI
+- `src/sdk/crazyGames.ts` — CrazyGames HTML5 SDK v3 bridge & fallback manager
+- `src/components/RaceCanvas.tsx` — Three.js 3D racing physics, AI, track coins, lap/distance/clean-lap telemetry
+- `src/components/GarageCanvas.tsx` — Three.js interactive 3D showroom & live car paint materials
+- `src/components/LeaderboardModal.tsx`, `ShopModal.tsx`, `LoadingScreen.tsx`, `CrazyBanner.tsx` — CrazyGames & progression modals
+- `src/data/carCatalog.ts` & `src/data/saveManager.ts` — Car specs, tracks, paint swatches, achievements, local + cloud save merge
+- `server.ts` — Express + WebSocket 4-player Peer rooms & optional CrazyGames Leaderboard API proxy
+- `Assets/`, `Backups/`, `citycars/` — Original Unity project files and visual captures preserved intact
+
+---
+
+## Development Team & Credits
+
+- **Krishna Patil** — Game Developer
+- **Krutika Sonawne** — Development Team
+- **Girish Sonar** — Development Team
+- **Arti Shinde** — Development Team
+
+**Developed as an Engineering Graphics Project**  
+**Matoshri College of Engineering & Research Centre, Nashik**  
 **© 2026 City Car Racing. All Rights Reserved.**
-
-Made with passion by the City Car Racing Development Team.

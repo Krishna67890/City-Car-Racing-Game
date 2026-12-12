@@ -24,6 +24,17 @@ class SoundEngine {
 
   private musicVolume = 0.6;
   private sfxVolume = 0.8;
+  private adMuted = false;
+  private focusMuted = false;
+
+  private applyEffectiveVolumes(): void {
+    if (!this.ctx || !this.musicGain || !this.sfxGain) return;
+    const muted = this.adMuted || this.focusMuted;
+    const targetMusic = muted ? 0 : this.musicVolume * 0.22;
+    const targetSfx = muted ? 0 : this.sfxVolume;
+    this.musicGain.gain.setTargetAtTime(targetMusic, this.ctx.currentTime, 0.03);
+    this.sfxGain.gain.setTargetAtTime(targetSfx, this.ctx.currentTime, 0.03);
+  }
 
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
@@ -35,12 +46,13 @@ class SoundEngine {
       this.ctx = new AudioCtx();
       this.musicGain = this.ctx.createGain();
       this.sfxGain = this.ctx.createGain();
-      this.musicGain.gain.value = this.musicVolume * 0.22;
-      this.sfxGain.gain.value = this.sfxVolume;
+      const muted = this.adMuted || this.focusMuted;
+      this.musicGain.gain.value = muted ? 0 : this.musicVolume * 0.22;
+      this.sfxGain.gain.value = muted ? 0 : this.sfxVolume;
       this.musicGain.connect(this.ctx.destination);
       this.sfxGain.connect(this.ctx.destination);
     }
-    if (this.ctx.state === 'suspended') {
+    if (this.ctx.state === 'suspended' && !this.adMuted && !this.focusMuted) {
       void this.ctx.resume();
     }
     return this.ctx;
@@ -49,12 +61,13 @@ class SoundEngine {
   private async preloadUnityAudio(ctx: AudioContext): Promise<void> {
     if (this.loadingBuffers) return;
     this.loadingBuffers = true;
+    const base = import.meta.env.BASE_URL || '/';
     const files: Array<[string, string]> = [
-      ['start', '/unity-assets/audio/CarStart.mp3'],
-      ['impact', '/unity-assets/audio/CarStart2.mp3'],
-      ['idle', '/unity-assets/audio/idle.wav'],
-      ['rev', '/unity-assets/audio/low_on.wav'],
-      ['coast', '/unity-assets/audio/low_off.wav'],
+      ['start', `${base}unity-assets/audio/CarStart.mp3`],
+      ['impact', `${base}unity-assets/audio/CarStart2.mp3`],
+      ['idle', `${base}unity-assets/audio/idle.wav`],
+      ['rev', `${base}unity-assets/audio/low_on.wav`],
+      ['coast', `${base}unity-assets/audio/low_off.wav`],
     ];
     await Promise.all(
       files.map(async ([key, url]) => {
@@ -80,13 +93,34 @@ class SoundEngine {
     }
   }
 
+  public setAdMuted(muted: boolean): void {
+    this.adMuted = muted;
+    this.applyEffectiveVolumes();
+    if (this.ctx) {
+      if (muted && this.ctx.state === 'running') {
+        void this.ctx.suspend();
+      } else if (!muted && !this.focusMuted && this.ctx.state === 'suspended') {
+        void this.ctx.resume();
+      }
+    }
+  }
+
+  public setFocusMuted(muted: boolean): void {
+    this.focusMuted = muted;
+    this.applyEffectiveVolumes();
+    if (this.ctx) {
+      if (muted && this.ctx.state === 'running') {
+        void this.ctx.suspend();
+      } else if (!muted && !this.adMuted && this.ctx.state === 'suspended') {
+        void this.ctx.resume();
+      }
+    }
+  }
+
   public setVolumes(music: number, sfx: number): void {
     this.musicVolume = Math.max(0, Math.min(1, music));
     this.sfxVolume = Math.max(0, Math.min(1, sfx));
-    if (this.ctx && this.musicGain && this.sfxGain) {
-      this.musicGain.gain.setTargetAtTime(this.musicVolume * 0.22, this.ctx.currentTime, 0.05);
-      this.sfxGain.gain.setTargetAtTime(this.sfxVolume, this.ctx.currentTime, 0.05);
-    }
+    this.applyEffectiveVolumes();
   }
 
   public startAmbientMusic(): void {

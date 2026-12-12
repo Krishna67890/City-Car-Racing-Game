@@ -7,3 +7,8 @@
 [Bb]uilds/
 .vs/
 .gradle/
+node_modules/
+dist/
+.env
+.env.local
+.DS_Store

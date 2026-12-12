@@ -97,9 +97,11 @@ function mapUnityCarMaterial(
   isSoftwareGl: boolean,
   tailMaterialsOut: THREE.MeshStandardMaterial[],
   headMaterialsOut: THREE.MeshStandardMaterial[],
+  customPaintHex?: string,
 ): THREE.Material {
   const n = matName.toLowerCase();
-  const isCustomVariant = spec.id !== spec.fbxModelId;
+  const hasPaintOverride = Boolean(customPaintHex && customPaintHex.trim().length > 0);
+  const isCustomVariant = spec.id !== spec.fbxModelId || hasPaintOverride;
 
   if (n.includes('glass') || n.includes('window')) {
     return new THREE.MeshPhysicalMaterial({
@@ -203,12 +205,14 @@ function mapUnityCarMaterial(
 
   if (n.includes('carpaint') || n.includes('body')) {
     return new THREE.MeshPhysicalMaterial({
-      color: isCustomVariant
-        ? new THREE.Color(spec.primaryColor)
-        : CAR_PAINT_TINT[spec.fbxModelId] ?? 0xffffff,
+      color: hasPaintOverride
+        ? new THREE.Color(customPaintHex)
+        : isCustomVariant
+          ? new THREE.Color(spec.primaryColor)
+          : CAR_PAINT_TINT[spec.fbxModelId] ?? 0xffffff,
       map: isCustomVariant ? null : bodyTex,
-      metalness: spec.metallicFinish ?? 0.52,
-      roughness: spec.roughnessFinish ?? 0.22,
+      metalness: spec.metallicFinish ?? 0.56,
+      roughness: spec.roughnessFinish ?? 0.2,
       clearcoat: 1.0,
       clearcoatRoughness: 0.06,
     });
@@ -512,8 +516,10 @@ export function createUnityCarRig(
   isSoftwareGl: boolean,
   maxAnisotropy = 4,
   upgradeLevel = 0,
+  customPaintHex?: string,
 ): CarRig {
-  const fallback = buildProceduralCar(spec, sharedShadowTex, isSoftwareGl);
+  const paintedSpec = customPaintHex ? { ...spec, primaryColor: customPaintHex } : spec;
+  const fallback = buildProceduralCar(paintedSpec, sharedShadowTex, isSoftwareGl);
   let disposed = false;
   const extraDisposables: Array<{ dispose: () => void }> = [];
 
@@ -535,7 +541,7 @@ export function createUnityCarRig(
 
   if (spec.isCustomImport) {
     void applyCustomImportedCarModel(
-      spec,
+      paintedSpec,
       rig,
       fallback,
       sharedShadowTex,
@@ -553,15 +559,16 @@ export function createUnityCarRig(
   void (async () => {
     try {
       const modelId = spec.fbxModelId || spec.id;
+      const base = import.meta.env.BASE_URL || '/';
       const [proto, bodyTex, wheelTex, shadowPng] = await Promise.all([
-        loadFbxCached(`/unity-assets/cars/${modelId}.fbx`),
-        loadTextureCached(`/unity-assets/textures/${modelId}_body.png`, maxAnisotropy).catch(
+        loadFbxCached(`${base}unity-assets/cars/${modelId}.fbx`),
+        loadTextureCached(`${base}unity-assets/textures/${modelId}_body.png`, maxAnisotropy).catch(
           () => null,
         ),
-        loadTextureCached(`/unity-assets/textures/${modelId}_wheel.png`, maxAnisotropy).catch(
+        loadTextureCached(`${base}unity-assets/textures/${modelId}_wheel.png`, maxAnisotropy).catch(
           () => null,
         ),
-        loadTextureCached('/unity-assets/textures/CarShadow.png', maxAnisotropy).catch(
+        loadTextureCached(`${base}unity-assets/textures/CarShadow.png`, maxAnisotropy).catch(
           () => null,
         ),
       ]);
@@ -600,12 +607,13 @@ export function createUnityCarRig(
             mesh.material = mesh.material.map((m) => {
               const mapped = mapUnityCarMaterial(
                 m?.name || mesh.name,
-                spec,
+                paintedSpec,
                 bodyTex,
                 wheelTex,
                 isSoftwareGl,
                 tailMats,
                 headMats,
+                customPaintHex,
               );
               extraDisposables.push(mapped);
               return mapped;
@@ -613,12 +621,13 @@ export function createUnityCarRig(
           } else {
             const mapped = mapUnityCarMaterial(
               mesh.material?.name || mesh.name,
-              spec,
+              paintedSpec,
               bodyTex,
               wheelTex,
               isSoftwareGl,
               tailMats,
               headMats,
+              customPaintHex,
             );
             extraDisposables.push(mapped);
             mesh.material = mapped;
@@ -735,9 +744,10 @@ export async function loadUnityGarageModel(
   isSoftwareGl: boolean,
 ): Promise<{ group: THREE.Group; dispose: () => void } | null> {
   try {
+    const base = import.meta.env.BASE_URL || '/';
     const [proto, glassTex] = await Promise.all([
-      loadFbxCached('/unity-assets/garage/Garage.FBX'),
-      loadTextureCached('/unity-assets/garage/Window Glass.png', maxAnisotropy).catch(() => null),
+      loadFbxCached(`${base}unity-assets/garage/Garage.FBX`),
+      loadTextureCached(`${base}unity-assets/garage/Window Glass.png`, maxAnisotropy).catch(() => null),
     ]);
 
     const disposables: Array<{ dispose: () => void }> = [];
@@ -1067,13 +1077,14 @@ export async function loadUnityCityPrefabs(
   });
   disposables.push(glassMat, trunkMat, leafMat, coneMat, barrierMat, darkSteelMat);
 
+  const base = import.meta.env.BASE_URL || '/';
   const [mainFbx, bgFbx, treeAFbx, treeBFbx, propsAFbx, propsBFbx] = await Promise.all([
-    loadFbxCached('/unity-assets/city/main_building.FBX').catch(() => null),
-    loadFbxCached('/unity-assets/city/background Building.FBX').catch(() => null),
-    loadFbxCached('/unity-assets/city/tree_a.FBX').catch(() => null),
-    loadFbxCached('/unity-assets/city/tree.FBX').catch(() => null),
-    loadFbxCached('/unity-assets/city/props_a.FBX').catch(() => null),
-    loadFbxCached('/unity-assets/city/probs_b.FBX').catch(() => null),
+    loadFbxCached(`${base}unity-assets/city/main_building.FBX`).catch(() => null),
+    loadFbxCached(`${base}unity-assets/city/background Building.FBX`).catch(() => null),
+    loadFbxCached(`${base}unity-assets/city/tree_a.FBX`).catch(() => null),
+    loadFbxCached(`${base}unity-assets/city/tree.FBX`).catch(() => null),
+    loadFbxCached(`${base}unity-assets/city/props_a.FBX`).catch(() => null),
+    loadFbxCached(`${base}unity-assets/city/probs_b.FBX`).catch(() => null),
   ]);
 
   const buildings: BuildingPrefab[] = [];

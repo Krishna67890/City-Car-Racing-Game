@@ -246,6 +246,140 @@ async function startServer() {
     res.json({ rooms: list });
   });
 
+  const ALLOWED_LEADERBOARD_CATEGORIES = new Set([
+    'fastest_lap',
+    'best_race',
+    'total_wins',
+    'total_distance',
+  ]);
+
+  const formatScoreLabel = (category: string, score: number): string => {
+    if (category === 'fastest_lap' || category === 'best_race') {
+      const sec = Math.max(0, score / 1000);
+      const mins = Math.floor(sec / 60);
+      const rem = (sec - mins * 60).toFixed(2).padStart(5, '0');
+      return `${String(mins).padStart(2, '0')}:${rem}`;
+    }
+    if (category === 'total_wins') {
+      return `${Math.round(score)} Wins`;
+    }
+    return `${(score / 1000).toFixed(2)} km`;
+  };
+
+  app.get('/api/leaderboards', async (req, res) => {
+    const rawCat = typeof req.query.category === 'string' ? req.query.category.trim() : '';
+    const category = ALLOWED_LEADERBOARD_CATEGORIES.has(rawCat) ? rawCat : 'fastest_lap';
+    const apiKey = process.env.CRAZYGAMES_LEADERBOARD_API_KEY?.trim();
+    const gameId = process.env.CRAZYGAMES_GAME_ID?.trim();
+
+    if (!apiKey || !gameId) {
+      res.json({
+        configured: false,
+        source: 'unconfigured',
+        message:
+          'Global Leaderboards require CRAZYGAMES_GAME_ID and CRAZYGAMES_LEADERBOARD_API_KEY configured on the backend server or enabled in the CrazyGames Developer Portal.',
+        entries: [],
+      });
+      return;
+    }
+
+    try {
+      const endpoint = new URL('https://leaderboard.crazygames.com/leaderboard/scores');
+      endpoint.searchParams.set('gameId', gameId);
+      endpoint.searchParams.set('category', category);
+      endpoint.searchParams.set('limit', '20');
+
+      const upstream = await fetch(endpoint.toString(), {
+        headers: {
+          'X-API-Key': apiKey,
+          Accept: 'application/json',
+        },
+        signal: AbortSignal.timeout(4000),
+      });
+
+      if (!upstream.ok) {
+        res.json({
+          configured: true,
+          source: 'crazygames-api',
+          message: `CrazyGames Leaderboard service responded with status ${upstream.status}.`,
+          entries: [],
+        });
+        return;
+      }
+
+      const payload = (await upstream.json()) as {
+        scores?: Array<{ rank?: number; username?: string; score?: number }>;
+      };
+      const entries = Array.isArray(payload.scores)
+        ? payload.scores.slice(0, 20).map((row, idx) => ({
+            rank: typeof row.rank === 'number' ? row.rank : idx + 1,
+            playerName: String(row.username || 'Driver').slice(0, 24),
+            scoreLabel: formatScoreLabel(category, Number(row.score) || 0),
+          }))
+        : [];
+
+      res.json({
+        configured: true,
+        source: 'crazygames-api',
+        message: 'Live CrazyGames seasonal rankings.',
+        entries,
+      });
+    } catch {
+      res.json({
+        configured: true,
+        source: 'crazygames-api',
+        message: 'CrazyGames Leaderboard API temporarily unreachable.',
+        entries: [],
+      });
+    }
+  });
+
+  app.post('/api/leaderboards/submit', async (req, res) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const rawCat = typeof body.category === 'string' ? body.category.trim() : '';
+    const rawName = typeof body.playerName === 'string' ? body.playerName.trim() : '';
+    const score = Number(body.score);
+
+    if (
+      !ALLOWED_LEADERBOARD_CATEGORIES.has(rawCat) ||
+      !rawName ||
+      rawName.length > 32 ||
+      !Number.isFinite(score) ||
+      score <= 0 ||
+      score > 100_000_000
+    ) {
+      res.status(400).json({ ok: false, error: 'Invalid leaderboard score payload.' });
+      return;
+    }
+
+    const apiKey = process.env.CRAZYGAMES_LEADERBOARD_API_KEY?.trim();
+    const gameId = process.env.CRAZYGAMES_GAME_ID?.trim();
+    if (!apiKey || !gameId) {
+      res.json({ ok: false, configured: false });
+      return;
+    }
+
+    try {
+      const upstream = await fetch('https://leaderboard.crazygames.com/leaderboard/scores', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-API-Key': apiKey,
+        },
+        body: JSON.stringify({
+          gameId,
+          category: rawCat,
+          username: rawName.slice(0, 24),
+          score: Math.round(score),
+        }),
+        signal: AbortSignal.timeout(4000),
+      });
+      res.json({ ok: upstream.ok, configured: true });
+    } catch {
+      res.status(502).json({ ok: false, configured: true });
+    }
+  });
+
   wss.on('connection', (ws) => {
     let peerId = generatePeerId();
     while (clients.has(peerId)) {

@@ -20,12 +20,14 @@ import {
 interface GarageCanvasProps {
   car: CarSpec;
   upgradeLevel?: number;
+  customPaintHex?: string;
   qualityLevel: number;
 }
 
 export const GarageCanvas: React.FC<GarageCanvasProps> = ({
   car,
   upgradeLevel = 0,
+  customPaintHex,
   qualityLevel,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -149,6 +151,7 @@ export const GarageCanvas: React.FC<GarageCanvasProps> = ({
       isSoftwareGl,
       maxAniso,
       upgradeLevel,
+      customPaintHex,
     );
     initialRig.root.position.y = 0.02;
     scene.add(initialRig.root);
@@ -168,10 +171,11 @@ export const GarageCanvas: React.FC<GarageCanvasProps> = ({
       scene.add(bundle.group);
     });
 
+    const base = import.meta.env.BASE_URL || '/';
     void applyUnitySkyHdr(
       scene,
       renderer,
-      '/unity-assets/garage/cubemap_garage.hdr',
+      `${base}unity-assets/garage/cubemap_garage.hdr`,
       false,
     ).then((t) => {
       if (disposed) {
@@ -340,12 +344,13 @@ export const GarageCanvas: React.FC<GarageCanvasProps> = ({
       isSwRef.current,
       maxAnisoRef.current,
       upgradeLevel,
+      customPaintHex,
     );
     nextRig.root.position.y = 0.02;
     nextRig.root.rotation.y = dragStateRef.current.currentYaw;
     scene.add(nextRig.root);
     carRigRef.current = nextRig;
-  }, [car, upgradeLevel]);
+  }, [car, upgradeLevel, customPaintHex]);
 
   return (
     <div

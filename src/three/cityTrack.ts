@@ -263,12 +263,13 @@ export function buildCityTrack(
 
   // Defer HDR PMREM slightly so frame 0-2 present immediately without blocking countdown
   if (!isSoftwareGl && !cyberpunkMode) {
+    const base = import.meta.env.BASE_URL || '/';
     const hdrUrl =
       effectiveTrackWeather === 'night'
-        ? '/unity-assets/sky/night_sky.hdr'
+        ? `${base}unity-assets/sky/night_sky.hdr`
         : effectiveTrackWeather === 'overcast'
-          ? '/unity-assets/sky/overcast_sky.hdr'
-          : '/unity-assets/sky/day_sky.hdr';
+          ? `${base}unity-assets/sky/overcast_sky.hdr`
+          : `${base}unity-assets/sky/day_sky.hdr`;
 
     window.setTimeout(() => {
       if (disposed) return;
