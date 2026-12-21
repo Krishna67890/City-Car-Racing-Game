@@ -1,0 +1,33 @@
+# Platform Build Output Folders
+Y8-Game-Build/
+CrazyGames-Build/
+GameDistribution-Build/
+GameMonetize-Build/
+Dotplays-Build/
+Android-Web-Build/
+dist/
+
+# Distribution ZIP Archives
+*.zip
+
+# Unity / Gradle / IDE
+[Ll]ibrary/
+[Tt]emp/
+[Ll]ogs/
+[Oo]bj/
+[Uu]serSettings/
+[Bb]uild/
+[Bb]uilds/
+.vs/
+.gradle/
+.idea/
+.vscode/
+
+# Dependencies
+node_modules/
+
+# Environment & OS
+.env
+.env.local
+.DS_Store
+Thumbs.db

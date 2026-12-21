@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#060b10" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <title>City Car Racing</title>
+    <meta
+      name="description"
+      content="3D city circuit car racing game with a selectable garage of 12 cars, Cyberpunk City, Day/Night modes, AI opponents, 4-player Peer rooms, upgrades, and driver profiles."
+    />
+    <meta property="og:title" content="City Car Racing" />
+    <meta
+      property="og:description"
+      content="3D city circuit car racing game with a selectable garage of 12 cars, Cyberpunk City, Day/Night modes, AI opponents, 4-player Peer rooms, upgrades, and driver profiles."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <script id="y8-sdk-script" src="https://cdn.y8.com/minimal-sdk/2-0/y8.min.js" async></script>
+    <script>
+      let y8Sdk;
+      window.addEventListener("y8sdk.ready", function () {
+        if (window.y8 && typeof window.y8.sdk === "function") {
+          y8Sdk = window.y8.sdk();
+          window.y8Sdk = y8Sdk;
+          const appConfig = {
+            appId: "6b27890d1023379f930c0a39",
+            autoLogin: true
+          };
+          const adConfig = {
+            gameId: "304373",
+            preloadAdBreaks: "on",
+            sound: "on",
+            onReady: function () {}
+          };
+          y8Sdk.init(appConfig, adConfig);
+          y8Sdk.onAuth(function (user, error) {});
+        }
+      }, { once: true });
+      if (window.y8 && window.y8.emitReadyEvent) {
+        window.y8.emitReadyEvent();
+      }
+    </script>
+    <script type="module" crossorigin src="./assets/index-ZzV4V0yi.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/react-vendor-CEfoZQ0_.js">
+    <link rel="modulepreload" crossorigin href="./assets/icons-AgKrH28V.js">
+    <link rel="modulepreload" crossorigin href="./assets/three-core-BQ7y77rY.js">
+    <link rel="modulepreload" crossorigin href="./assets/three-loaders-Bl7p7syv.js">
+    <link rel="stylesheet" crossorigin href="./assets/index-CF1F_i6c.css">
+  </head>
+  <body class="bg-[#060b10] text-slate-100 overflow-hidden select-none">
+    <div id="root"></div>
+  </body>
+</html>

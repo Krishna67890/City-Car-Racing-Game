@@ -1,0 +1,96 @@
+import java.util.Properties
+
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
+
+def keystorePropertiesFile = rootProject.file("keystore.properties")
+def keystoreProperties = new Properties()
+if (keystorePropertiesFile.exists()) {
+    keystorePropertiesFile.withInputStream { keystoreProperties.load(it) }
+}
+
+android {
+    namespace 'com.krishna.citycarracing'
+    compileSdk 37
+
+    defaultConfig {
+        applicationId "com.krishna.citycarracing"
+        minSdk 25
+        targetSdk 37
+        versionCode 1
+        versionName "1.0.0"
+
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        manifestPlaceholders = [
+            admobAppId: "ca-app-pub-1889923922299467~5466279089"
+        ]
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    signingConfigs {
+        release {
+            if (keystorePropertiesFile.exists()) {
+                storeFile file(keystoreProperties.getProperty('storeFile'))
+                storePassword keystoreProperties.getProperty('storePassword')
+                keyAlias keystoreProperties.getProperty('keyAlias')
+                keyPassword keystoreProperties.getProperty('keyPassword')
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            minifyEnabled false
+            debuggable true
+            // Google official AdMob test IDs for safe debug testing
+            buildConfigField "String", "ADMOB_BANNER_UNIT_ID", "\"ca-app-pub-3940256099942544/6300978111\""
+            buildConfigField "String", "ADMOB_INTERSTITIAL_UNIT_ID", "\"ca-app-pub-3940256099942544/1033173712\""
+            buildConfigField "boolean", "ADMOB_TEST_MODE", "true"
+        }
+        release {
+            minifyEnabled true
+            shrinkResources false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            // Production Google AdMob unit IDs for City Car Racing: Ultimate Drive
+            buildConfigField "String", "ADMOB_BANNER_UNIT_ID", "\"ca-app-pub-1889923922299467/1956750238\""
+            buildConfigField "String", "ADMOB_INTERSTITIAL_UNIT_ID", "\"ca-app-pub-1889923922299467/1551903045\""
+            buildConfigField "boolean", "ADMOB_TEST_MODE", "false"
+            if (keystorePropertiesFile.exists()) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+
+    packagingOptions {
+        resources {
+            excludes += ['/META-INF/{AL2.0,LGPL2.1}']
+        }
+    }
+
+    androidResources {
+        // Keep bundled web/3D assets uncompressed for fast streaming via WebViewAssetLoader
+        noCompress 'fbx', 'glb', 'gltf', 'hdr', 'bin', 'png', 'jpg', 'jpeg', 'webp', 'mp3', 'wav', 'ogg', 'wasm', 'json'
+    }
+}
+
+dependencies {
+    implementation 'androidx.core:core-ktx:1.13.1'
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation 'androidx.activity:activity-ktx:1.9.3'
+    implementation 'androidx.webkit:webkit:1.12.1'
+    implementation 'com.google.android.gms:play-services-ads:23.6.0'
+}

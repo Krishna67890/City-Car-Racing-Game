@@ -1,0 +1,5 @@
+{
+  "name": "City Car Racing",
+  "description": "3D city circuit car racing game with a selectable garage of 8 cars, AI opponents, 4-lap trials, upgrades, driver profiles, and achievements.",
+  "requestFramePermissions": []
+}

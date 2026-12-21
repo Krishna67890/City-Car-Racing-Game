@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.CityCarRacing" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">@color/ccr_bg</item>
+        <item name="android:colorBackground">@color/ccr_bg</item>
+        <item name="android:statusBarColor">@color/ccr_bg</item>
+        <item name="android:navigationBarColor">@color/ccr_bg</item>
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowContentOverlay">@null</item>
+    </style>
+</resources>
